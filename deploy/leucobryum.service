@@ -1,0 +1,32 @@
+# systemd user unit: runs the web UI, the Jira scheduler and the agent supervisor.
+#
+#   cargo build --release && npm run build
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/leucobryum.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now leucobryum
+#   journalctl --user -u leucobryum -f
+#
+# Edit WorkingDirectory and ExecStart if the repository is not in ~/github/leucobryum.
+# Settings (JIRA_*, DATABASE_URL, APP_KEY) are read from .env in the working directory.
+# To keep it running after you log out: loginctl enable-linger "$USER"
+
+[Unit]
+Description=Jira agent runner
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/github/leucobryum
+ExecStart=%h/github/leucobryum/target/release/leucobryum jar:start --no-browser
+# The agents need claude and git, and docker for pymiddleware sidecars.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+# jar:start stops its children on SIGTERM and gives each up to 20 seconds.
+TimeoutStopSec=40
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

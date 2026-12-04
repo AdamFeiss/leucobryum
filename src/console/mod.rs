@@ -1,5 +1,6 @@
 mod inspire;
 mod jira_sync;
+mod start;
 mod supervise;
 
 use laravel::schedule::{self, Schedule};

@@ -34,6 +34,9 @@ fn explore_app() -> Application {
 fn stall_app() -> Application {
     agent_app("stall", "ok")
 }
+fn shutdown_app() -> Application {
+    agent_app("shutdown", "slow")
+}
 fn idle_cancel_app() -> Application {
     agent_app("idle-cancel", "ok")
 }
@@ -254,5 +257,40 @@ async fn a_silent_running_run_is_flagged_as_stalled(_app: Application) -> larave
     assert_eq!(flagged, 1);
     assert!(AgentRun::find_or_fail(quiet.id).await?.stalled);
     assert!(!AgentRun::find_or_fail(fresh.id).await?.stalled);
+    Ok(())
+}
+
+#[laravel::test(app = shutdown_app)]
+async fn shutting_down_parks_running_agents_as_paused_and_kills_them(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-16").await?;
+    let ctx = context(&app);
+    tick(&ctx).await?;
+    let running = wait_for(run.id, RunState::Running).await;
+    let pid = running.pid.unwrap();
+
+    ctx.begin_shutdown();
+    assert!(
+        ctx.wait_idle(std::time::Duration::from_secs(10)).await,
+        "the run did not stop"
+    );
+
+    let run = AgentRun::find_or_fail(run.id).await?;
+    assert_eq!(run.state, RunState::Paused);
+    assert_eq!(run.desired_state, DesiredState::Run, "it resumes on the next start");
+    assert_eq!(run.session_id, running.session_id);
+    let alive = std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(!alive, "the agent process is still running");
+
+    // Nothing is started while shutting down.
+    let queued = approved_run("PROJ-17").await?;
+    tick(&ctx).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(AgentRun::find_or_fail(queued.id).await?.state, RunState::Approved);
     Ok(())
 }

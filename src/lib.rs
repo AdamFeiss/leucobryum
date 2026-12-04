@@ -5,6 +5,7 @@ mod console;
 pub mod events;
 pub mod http;
 pub mod jira;
+pub mod launcher;
 pub mod listeners;
 pub mod models;
 pub mod routes;

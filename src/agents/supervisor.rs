@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +21,7 @@ pub struct Context {
     pub jira: Jira,
     /// Ids of runs that have a live task in this supervisor.
     driven: Arc<Mutex<HashSet<i64>>>,
+    shutting_down: Arc<AtomicBool>,
 }
 
 impl Context {
@@ -28,6 +30,7 @@ impl Context {
             agents,
             jira,
             driven: Default::default(),
+            shutting_down: Default::default(),
         }
     }
 
@@ -41,6 +44,27 @@ impl Context {
 
     fn driven_count(&self) -> usize {
         self.driven.lock().unwrap().len()
+    }
+
+    /// Stops starting runs and parks the running ones as `paused`; they resume on the next start.
+    pub fn begin_shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::SeqCst)
+    }
+
+    /// Waits until no run is driven any more. Returns `false` on timeout.
+    pub async fn wait_idle(&self, timeout: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        while self.driven_count() > 0 {
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        true
     }
 
     pub fn is_driven(&self, id: i64) -> bool {
@@ -72,6 +96,9 @@ pub async fn recover_orphans(ctx: &Context) -> laravel::Result<()> {
 /// One reconcile pass: start approved runs (up to the cap), resume paused runs the user wants running,
 /// and resume runs whose questions are all answered.
 pub async fn tick(ctx: &Context) -> laravel::Result<()> {
+    if ctx.is_shutting_down() {
+        return Ok(());
+    }
     let cap = Setting::number("agents.max_concurrent", 2).await? as usize;
 
     let mut candidates = AgentRun::query()
@@ -221,6 +248,13 @@ async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
 }
 
 async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, resume: bool) -> laravel::Result<()> {
+    if ctx.is_shutting_down() {
+        update!(run {
+            state: RunState::Paused
+        })
+        .await?;
+        return Ok(());
+    }
     match run_agent(ctx, &mut run, system, prompt, resume).await? {
         Exit::Cancelled => {
             workspace::teardown(&run).await;
@@ -480,6 +514,12 @@ async fn run_agent(
                 _ => break,
             },
             _ = ticker.tick() => {
+                if ctx.is_shutting_down() {
+                    stream::note(run, "supervisor", "Supervisor stopped. The run resumes when it starts again.").await?;
+                    wanted = DesiredState::Pause;
+                    if let Some(pid) = pid { signal_term(pid).await; }
+                    break;
+                }
                 let current = AgentRun::find_or_fail(run.id).await?;
                 if current.desired_state != DesiredState::Run {
                     wanted = current.desired_state;

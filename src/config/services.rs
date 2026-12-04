@@ -30,6 +30,10 @@ pub struct Agents {
     pub pymiddleware_dir: Option<String>,
     #[env("JAR_PUBLIC_URL")]
     pub public_url: Option<String>,
+    #[env("APP_URL")]
+    pub app_url: Option<String>,
+    #[env("SERVER_PORT")]
+    pub server_port: Option<u16>,
     #[env("JAR_PERMISSION_TIMEOUT_SECS")]
     pub permission_timeout_secs: Option<u64>,
 }
@@ -53,10 +57,16 @@ impl Agents {
             .clone()
             .unwrap_or_else(|| home("gitlab/pymiddleware"))
     }
+    /// Where agents reach the runner's MCP endpoint: `JAR_PUBLIC_URL`, else `APP_URL`, else localhost.
     pub fn public(&self) -> String {
-        self.public_url
+        self.public_url.clone().unwrap_or_else(|| self.ui_url())
+    }
+
+    /// The address of the web UI.
+    pub fn ui_url(&self) -> String {
+        self.app_url
             .clone()
-            .unwrap_or_else(|| "http://localhost:8000".into())
+            .unwrap_or_else(|| format!("http://localhost:{}", self.server_port.unwrap_or(8000)))
     }
     pub fn permission_timeout(&self) -> u64 {
         self.permission_timeout_secs.unwrap_or(600)

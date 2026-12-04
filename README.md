@@ -20,7 +20,8 @@ The `@aug` npm scope needs the GitLab registry in `~/.npmrc`.
    `explore` tickets also get a comment with the findings. Statuses are settings.
 
 Runs are controlled through `desired_state` in the database. The supervisor reconciles, so a restart loses no state.
-Runs that were active during a restart come back as `paused`; press Resume.
+Stopping the supervisor pauses running agents and kills their processes; they resume on the next start.
+Runs left active by a crash are recovered the same way.
 
 ## Develop
 
@@ -29,9 +30,20 @@ Runs that were active during a restart come back as `paused`; press Resume.
     npm install && npm run build
     cargo run -- migrate
 
-    cargo run                        # web UI on http://localhost:8000
-    cargo run -- schedule:work       # Jira polling, stall detection
-    cargo run -- agents:supervise    # starts and drives the agents
+    cargo run -- jar:start           # web UI, Jira polling and the agent supervisor together
+
+`jar:start` runs this executable three times (`web`, `schedule:work`, `agents:supervise`), prefixes each line with the part's
+name and restarts a part that crashes. Ctrl+C or SIGTERM stops all of them. `--no-web`, `--no-schedule` and `--no-agents`
+leave a part out. Once the web server answers, it opens the UI in your default browser (`--no-browser` to skip).
+The UI listens on `127.0.0.1:8000`; change it with `SERVER_PORT` and `APP_URL` in `.env`. You can also run the parts yourself: `cargo run`, `cargo run -- schedule:work`, `cargo run -- agents:supervise`.
+
+### Run it as a service
+
+`deploy/leucobryum.service` is a systemd user unit. The steps are in its header:
+
+    cargo build --release && npm run build
+    cp deploy/leucobryum.service ~/.config/systemd/user/
+    systemctl --user daemon-reload && systemctl --user enable --now leucobryum
 
 `cargo run -- jira:sync` polls once. Tests: `cargo test`, `npm run types:check`.
 
