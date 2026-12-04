@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import { Button } from '@aug/digisuite-ui-bundle/ui';
+import { getTheme, nextTheme, setTheme, type Theme } from '../theme';
 
 const page = usePage();
 const links = [
@@ -9,6 +11,11 @@ const links = [
     { href: '/runs/new', label: 'New run' },
     { href: '/settings', label: 'Settings' },
 ];
+const theme = ref<Theme>(getTheme());
+const cycle = () => {
+    theme.value = nextTheme(theme.value);
+    setTheme(theme.value);
+};
 const path = computed(() => page.url.split('?')[0]);
 const active = (href: string) => (href === '/' ? path.value === '/' : path.value.startsWith(href));
 </script>
@@ -27,6 +34,9 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
                 >
                     {{ link.label }}
                 </Link>
+                <Button variant="ghost" size="sm" class="ml-auto" title="Theme: system, light, dark" @click="cycle">
+                    {{ theme === 'dark' ? '🌙 Dark' : theme === 'light' ? '☀️ Light' : '🖥 System' }}
+                </Button>
             </div>
         </nav>
         <slot />
