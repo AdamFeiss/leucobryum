@@ -1,0 +1,93 @@
+use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::models::{InputRequest, RunEvent, RunTask, Ticket};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    Approved,
+    Triaging,
+    Preparing,
+    Running,
+    WaitingInput,
+    Paused,
+    Finalizing,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl RunState {
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// What the UI wants. The supervisor reconciles `state` towards it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum DesiredState {
+    Run,
+    Pause,
+    Cancel,
+}
+
+#[model]
+pub struct AgentRun {
+    pub id: i64,
+    pub ticket_id: Option<i64>,
+    pub prompt: String,
+    #[default]
+    pub state: RunState,
+    #[default]
+    pub desired_state: DesiredState,
+    #[default]
+    pub stalled: bool,
+    pub session_id: Option<String>,
+    pub pid: Option<i32>,
+    pub model: Option<String>,
+    pub triage: Option<serde_json::Value>,
+    pub worktree_path: Option<String>,
+    pub branch: Option<String>,
+    pub container_name: Option<String>,
+    pub db_name: Option<String>,
+    #[default]
+    pub input_tokens: i64,
+    #[default]
+    pub output_tokens: i64,
+    #[default]
+    pub cost_usd: f64,
+    pub error: Option<String>,
+    pub started_at: Option<Timestamp>,
+    pub last_event_at: Option<Timestamp>,
+    pub finished_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to]
+    pub ticket: BelongsTo<Option<Ticket>>,
+    #[has_many(foreign_key = "run_id")]
+    pub tasks: HasMany<RunTask>,
+    #[has_many(foreign_key = "run_id")]
+    pub events: HasMany<RunEvent>,
+    #[has_many(foreign_key = "run_id")]
+    pub input_requests: HasMany<InputRequest>,
+}
+
+#[factory(AgentRun)]
+pub struct AgentRunFactory;
+
+impl AgentRunFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<AgentRun> {
+        create!(AgentRun {
+            prompt: fake.sentence(),
+        })
+    }
+
+    pub fn in_state(self, state: RunState) -> Self {
+        self.state(move |run, _| run.state(state))
+    }
+}
