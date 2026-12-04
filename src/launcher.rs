@@ -61,17 +61,35 @@ pub fn plan(exe: &std::path::Path, web: bool, schedule: bool, agents: bool) -> V
 /// Runs every spec until `shutdown` turns true. A child that exits is restarted with backoff.
 /// Output lines are passed to `out` as `[name] line`.
 pub async fn run(specs: Vec<Spec>, options: Options, out: Sink, shutdown: watch::Receiver<bool>) {
+    run_with_env(specs, options, out, shutdown, Vec::new()).await;
+}
+
+/// Like [`run`], with extra environment variables for every child.
+pub async fn run_with_env(
+    specs: Vec<Spec>,
+    options: Options,
+    out: Sink,
+    shutdown: watch::Receiver<bool>,
+    env: Vec<(String, String)>,
+) {
     let options = Arc::new(options);
+    let env = Arc::new(env);
     let tasks: Vec<_> = specs
         .into_iter()
-        .map(|spec| tokio::spawn(supervise(spec, options.clone(), out.clone(), shutdown.clone())))
+        .map(|spec| tokio::spawn(supervise(spec, options.clone(), out.clone(), shutdown.clone(), env.clone())))
         .collect();
     for task in tasks {
         let _ = task.await;
     }
 }
 
-async fn supervise(spec: Spec, options: Arc<Options>, out: Sink, mut shutdown: watch::Receiver<bool>) {
+async fn supervise(
+    spec: Spec,
+    options: Arc<Options>,
+    out: Sink,
+    mut shutdown: watch::Receiver<bool>,
+    env: Arc<Vec<(String, String)>>,
+) {
     let mut backoff = options.backoff;
     loop {
         if *shutdown.borrow() {
@@ -80,6 +98,7 @@ async fn supervise(spec: Spec, options: Arc<Options>, out: Sink, mut shutdown: w
         let started = Instant::now();
         let mut child = match Command::new(&spec.program)
             .args(&spec.args)
+            .envs(env.iter().map(|(k, v)| (k, v)))
             .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

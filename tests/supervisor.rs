@@ -4,6 +4,7 @@ use app::agents::tick;
 use app::models::{
     AgentRun, DesiredState, InboxState, InputKind, InputRequest, RunEvent, RunState, RunTask, Setting, Ticket,
 };
+use app::agents::supervisor::{ACCEPT_NO_CHANGES, NO_CHANGES_QUESTION};
 use common::{agent_app, context, dir, jira_transitions, wait_for};
 use laravel::http::client;
 use laravel::model::{create, update};
@@ -11,13 +12,13 @@ use laravel::testing::prelude::*;
 use serde_json::json;
 
 fn completes_app() -> Application {
-    agent_app("completes", "ok")
+    agent_app("completes", "commit")
 }
 fn ask_app() -> Application {
-    agent_app("ask", "ok")
+    agent_app("ask", "commit")
 }
 fn pause_app() -> Application {
-    agent_app("pause", "slow")
+    agent_app("pause", "slow-commit")
 }
 fn cancel_app() -> Application {
     agent_app("cancel", "slow")
@@ -102,6 +103,12 @@ async fn an_approved_run_is_triaged_worked_on_and_completed(app: Application) ->
 
     let prompt = std::fs::read_to_string(dir("completes").join("last-prompt.txt")).unwrap();
     assert!(prompt.contains("PROJ-7"));
+
+    // The style guides are in the system prompt, without their front matter. A missing guide is skipped.
+    let args = std::fs::read_to_string(dir("completes").join("last-args.txt")).unwrap();
+    assert!(args.contains("UNIQUE-CAVEMAN-RULE") && args.contains("UNIQUE-WRITING-RULE"), "{args}");
+    assert!(!args.contains("name: caveman"));
+    assert!(args.contains("Write everything in English"));
     Ok(())
 }
 
@@ -293,4 +300,76 @@ async fn shutting_down_parks_running_agents_as_paused_and_kills_them(app: Applic
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(AgentRun::find_or_fail(queued.id).await?.state, RunState::Approved);
     Ok(())
+}
+
+fn nocommit_app() -> Application {
+    agent_app("nocommit", "ok")
+}
+
+#[laravel::test(app = nocommit_app)]
+async fn an_implement_run_without_commits_asks_the_user_instead_of_completing(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-9").await?;
+    let ctx = context(&app);
+
+    tick(&ctx).await?;
+    let run = wait_for(run.id, RunState::WaitingInput).await;
+    assert!(run.finished_at.is_none());
+
+    // The question says what happened and offers to close the run.
+    let question = InputRequest::query().first().await?.unwrap();
+    assert!(question.question.contains(NO_CHANGES_QUESTION));
+    assert_eq!(question.options.unwrap()[0], ACCEPT_NO_CHANGES);
+    // The ticket moved to the start status only: it never went to review.
+    http.assert_sent(|r| r.url().ends_with("/PROJ-9/transitions") && r.data()["transition"]["id"] == "31");
+    http.assert_not_sent(|r| r.url().ends_with("/PROJ-9/transitions") && r.data()["transition"]["id"] == "41");
+
+    // Closing the run completes it without calling the agent again and without moving the ticket.
+    app.post(format!("/runs/{}/inputs/{}/answer", run.id, question.id))
+        .form([("answer", ACCEPT_NO_CHANGES)])
+        .await
+        .assert_redirect();
+    tick(&ctx).await?;
+    wait_for(run.id, RunState::Completed).await;
+    http.assert_not_sent(|r| r.url().ends_with("/PROJ-9/transitions") && r.data()["transition"]["id"] == "41");
+    Ok(())
+}
+
+fn nocommit_again_app() -> Application {
+    agent_app("nocommit-again", "ok")
+}
+
+#[laravel::test(app = nocommit_again_app)]
+async fn extra_input_for_a_run_without_commits_goes_to_the_agent(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-10").await?;
+    let ctx = context(&app);
+    tick(&ctx).await?;
+    wait_for(run.id, RunState::WaitingInput).await;
+
+    let question = InputRequest::query().first().await?.unwrap();
+    app.post(format!("/runs/{}/inputs/{}/answer", run.id, question.id))
+        .form([("answer", "Add the field to the list view as well.")])
+        .await
+        .assert_redirect();
+    tick(&ctx).await?;
+    // The agent is resumed with the answer. It commits nothing again, so the user is asked again.
+    for _ in 0..100 {
+        if InputRequest::query().get().await?.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(InputRequest::query().get().await?.len(), 2);
+    let prompt = std::fs::read_to_string(dir("nocommit-again").join("last-prompt.txt")).unwrap();
+    assert!(prompt.contains("Add the field to the list view as well."));
+    Ok(())
+}
+
+#[test]
+fn every_agent_is_told_to_write_english_and_not_to_hand_tickets_back() {
+    let rules = app::agents::supervisor::RULES;
+    assert!(rules.contains("in English"));
+    assert!(rules.contains("Do not hand a ticket back"));
+    assert!(rules.contains("ask_user"));
 }

@@ -16,7 +16,7 @@ async fn supervise(console: &mut Console, agents: Section<Agents>, jira: Section
     let mut term = signal(SignalKind::terminate()).map_err(|e| laravel::Error::msg(e.to_string()))?;
     loop {
         if let Err(e) = tick(&ctx).await {
-            console.line(format!("tick failed: {e}"));
+            tracing::error!(error = %e, "Supervisor tick failed");
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(2)) => {}

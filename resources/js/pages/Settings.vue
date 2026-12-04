@@ -24,7 +24,7 @@ const form = useForm({ ...props.settings });
 </script>
 
 <template>
-    <main class="mx-auto max-w-3xl p-6">
+    <main class="mx-auto max-w-5xl p-6">
         <Card>
             <CardHeader><CardTitle>Settings</CardTitle></CardHeader>
             <CardContent>

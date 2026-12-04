@@ -34,7 +34,7 @@ pub fn prompt(ticket_text: &str, repos_root: &str) -> String {
          - repo: the directory name of the repository the ticket belongs to\n\
          - kind: \"explore\" if the ticket asks to investigate, analyse or document something; \"implement\" if it asks to change code\n\
          - app: the pymiddleware app name if the repository is a Laravel app run there (usually equal to repo), else null\n\
-         - plan: two or three sentences\n\
+         - plan: two or three sentences, in English even when the ticket is not\n\
          Answer with one JSON object and nothing else: {{\"repo\":..., \"kind\":..., \"app\":..., \"plan\":...}}\n\n\
          TICKET:\n{ticket_text}"
     )

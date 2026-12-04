@@ -32,10 +32,19 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>) -> laravel::Result
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }
+    let started = std::time::Instant::now();
     let out = cmd
         .output()
         .await
         .map_err(|e| err(format!("cannot run {program}: {e}")))?;
+    tracing::debug!(
+        program,
+        args = %args.join(" "),
+        cwd = cwd.unwrap_or("."),
+        ok = out.status.success(),
+        ms = started.elapsed().as_millis() as u64,
+        "Ran command"
+    );
     if !out.status.success() {
         return Err(err(format!(
             "{program} {} failed: {}",
@@ -137,6 +146,7 @@ async fn add_existing_worktree(repo: &str, worktree: &str, branch: &str) -> lara
 }
 
 pub async fn prepare(agents: &Agents, key: &str, summary: &str, triage: &Triage) -> laravel::Result<Prepared> {
+    tracing::info!(ticket = key, repo = %triage.repo, app = triage.app.as_deref(), "Preparing the workspace");
     let repo = format!("{}/{}", agents.repos(), triage.repo);
     if !Path::new(&repo).join(".git").exists() {
         return Err(err(format!("{repo} is not a git repository")));
@@ -395,6 +405,12 @@ async fn clone_schema(source: &str, target: &str) -> laravel::Result<()> {
 
 /// Removes the sidecar container and its database. The worktree stays so the user can review the work.
 pub async fn teardown(run_row: &AgentRun) {
+    tracing::info!(
+        run = run_row.id,
+        container = run_row.container_name.as_deref(),
+        db = run_row.db_name.as_deref(),
+        "Tearing down the environment"
+    );
     if let Some(name) = &run_row.container_name {
         let _ = run("docker", &["rm", "-f", name], None).await;
     }

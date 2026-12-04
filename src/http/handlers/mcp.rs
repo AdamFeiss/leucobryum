@@ -62,14 +62,14 @@ fn tools() -> Value {
         },
         {
             "name": "ask_user",
-            "description": "Ask the human a question when you are blocked. After calling this, end your turn immediately; you are resumed with the answer.",
+            "description": "Ask the human a question, in English. Use it when you are blocked, when requirements are unclear, when the ticket seems already done, or when you must choose between options. Never hand the ticket back instead. After calling this, end your turn immediately; you are resumed with the answer.",
             "inputSchema": { "type": "object", "properties": {
                 "question": { "type": "string" }, "options": { "type": "array", "items": { "type": "string" } } },
                 "required": ["question"] }
         },
         {
             "name": "submit_result",
-            "description": "Submit the final result when the ticket is done.",
+            "description": "Submit the final result, in English, only when you did what the ticket asks. If you are unsure, call ask_user instead.",
             "inputSchema": { "type": "object", "properties": {
                 "kind": { "type": "string", "enum": ["explore", "implement"] },
                 "summary_md": { "type": "string" },
@@ -87,6 +87,7 @@ fn tools() -> Value {
 }
 
 async fn call(run: &AgentRun, agents: &Agents, name: &str, args: &Value) -> laravel::Result<String> {
+    tracing::debug!(run = run.id, tool = name, "Agent called a runner tool");
     match name {
         "report_progress" => {
             if let Some(tasks) = args["tasks"].as_array() {
@@ -108,6 +109,7 @@ async fn call(run: &AgentRun, agents: &Agents, name: &str, args: &Value) -> lara
         }
         "ask_user" => {
             let question = args["question"].as_str().unwrap_or_default().to_string();
+            tracing::info!(run = run.id, "Agent asks the user a question");
             let options = args.get("options").filter(|o| o.is_array()).cloned();
             create!(InputRequest {
                 run_id: run.id,
@@ -149,11 +151,13 @@ async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Resu
         options
     })
     .await?;
+    tracing::info!(run = run.id, tool, request = request.id, "Agent asks for permission");
 
     let mut answer = None;
     let mut waiting = false;
     for _ in 0..agents.permission_timeout() {
         if always_allowed(run.id, &prefix).await? {
+            tracing::info!(run = run.id, tool, "Allowed: the user allowed this tool for the run");
             answer = Some("allow".to_string());
             break;
         }
@@ -173,6 +177,7 @@ async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Resu
         set_state(run.id, RunState::WaitingInput, RunState::Running).await?;
     }
 
+    tracing::info!(run = run.id, tool, request = request.id, answer = answer.as_deref(), "Permission decided");
     let verdict = match answer.as_deref() {
         Some("allow") | Some(ALLOW_ALWAYS) => json!({ "behavior": "allow", "updatedInput": input }),
         Some("deny") | None => {

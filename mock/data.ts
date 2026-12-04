@@ -4,6 +4,8 @@ import type { InputRequest, Run, RunEvent, RunTask, Ticket } from '../resources/
 export interface LogLine {
     ts: number;
     source: string;
+    level: 'trace' | 'debug' | 'info' | 'warn' | 'error';
+    target: string;
     text: string;
 }
 
@@ -56,12 +58,21 @@ export function makeTicket(id: number, key: string, summary: string, status: str
     };
 }
 
-function assistant(text: string, tool?: [string, unknown]): Omit<RunEvent, 'id' | 'seq' | 'created_at'> {
+type Raw = Omit<RunEvent, 'id' | 'seq' | 'created_at'>;
+
+let toolCounter = 0;
+function assistant(text: string, tool?: [string, unknown]): Raw {
     const content: unknown[] = [];
     if (text) content.push({ type: 'text', text });
-    if (tool) content.push({ type: 'tool_use', name: tool[0], input: tool[1] });
+    if (tool) content.push({ type: 'tool_use', id: `toolu_${++toolCounter}`, name: tool[0], input: tool[1] });
     return { kind: 'assistant', payload: { message: { content } } };
 }
+const thinking = (text: string): Raw => ({ kind: 'assistant', payload: { message: { content: [{ type: 'thinking', thinking: text }] } } });
+/** The result for the most recent tool call. */
+const toolResult = (text: string, isError = false): Raw => ({
+    kind: 'user',
+    payload: { message: { content: [{ type: 'tool_result', tool_use_id: `toolu_${toolCounter}`, content: [{ type: 'text', text }], is_error: isError }] } },
+});
 
 function run(id: number, ticket: Inbox | null, over: Partial<Run>): Run {
     return {
@@ -95,11 +106,20 @@ function events(items: Omit<RunEvent, 'id' | 'seq' | 'created_at'>[], base: numb
     return items.map((e, i) => ({ ...e, id: base + i, seq: i + 1, created_at: minutes(items.length - i) }));
 }
 
-const COMMON_EVENTS = [
+const COMMON_EVENTS: Raw[] = [
     { kind: 'runner.progress', payload: { text: 'Triage: repo invoicehub, kind implement' } },
+    thinking('The ticket wants the description in the list. I should check the query first and whether the field is hidden.'),
     assistant('I will start by reading the list controller.', ['Read', { file_path: 'app/Http/Controllers/DocumentController.php' }]),
-    assistant('The query selects only the title. I add the description column.', ['Edit', { file_path: 'app/Models/Document.php' }]),
-    assistant('Now the table component.'),
+    toolResult('<?php\n\nclass DocumentController extends Controller\n{\n    public function index() { return Document::query()->select(["id", "title"])->paginate(); }\n}'),
+    assistant('The query selects only the title. I add the description column.', ['Edit', {
+        file_path: 'app/Http/Controllers/DocumentController.php',
+        old_string: '->select(["id", "title"])',
+        new_string: '->select(["id", "title", "description"])',
+    }]),
+    toolResult('The file has been updated.'),
+    assistant('Let me run the tests.', ['Bash', { command: 'docker exec jar-augdev-2300-invoicehub php artisan test --filter=DocumentTest', description: 'Run the document tests' }]),
+    toolResult('FAIL  Tests\\Feature\\DocumentTest\n  x it lists the description\n\nTests:  1 failed, 4 passed', true),
+    assistant('One test fails because the factory has no description. Next I fix the factory.\n\n```php\n\'description\' => fake()->sentence(),\n```'),
 ];
 
 export function createState(): State {
@@ -129,7 +149,7 @@ export function createState(): State {
             events: events(COMMON_EVENTS, 100),
             inputs: [
                 bashPermission(1, 'git status --short'),
-                bashPermission(2, 'docker exec jar-augdev-2300-invoicehub php artisan test --filter=DocumentTest'),
+                bashPermission(2, 'docker exec jar-augdev-2300-invoicehub sh -c "cd /opt/invoicehub-app && php artisan test --filter=DocumentTest --stop-on-failure --coverage-html /tmp/coverage-report-for-the-document-tests && cat /tmp/coverage-report-for-the-document-tests/index.html | head -n 200"'),
                 { id: 3, kind: 'question', question: 'Should the description be truncated to 120 characters?', options: ['Yes', 'No'], answer: null },
             ],
             diff_stat: ' app/Models/Document.php | 4 +++-\n 1 file changed, 3 insertions(+), 1 deletion(-)',
@@ -141,12 +161,12 @@ export function createState(): State {
             inputs: [],
             diff_stat: null,
         },
-        { run: run(3, t(2), { state: 'running', stalled: true, last_event_at: minutes(12) }), tasks: [], events: events(COMMON_EVENTS.slice(0, 2), 300), inputs: [], diff_stat: null },
-        { run: run(4, t(3), { state: 'paused', desired_state: 'pause' }), tasks: [], events: events(COMMON_EVENTS.slice(0, 3), 400), inputs: [], diff_stat: null },
+        { run: run(3, t(2), { state: 'running', stalled: true, last_event_at: minutes(12) }), tasks: [], events: events(COMMON_EVENTS.slice(0, 4), 300), inputs: [], diff_stat: null },
+        { run: run(4, t(3), { state: 'paused', desired_state: 'pause' }), tasks: [], events: events(COMMON_EVENTS.slice(0, 5), 400), inputs: [], diff_stat: null },
         {
             run: run(5, t(4), { state: 'failed', error: 'claude exited with status 1: Credit balance is too low', finished_at: minutes(5) }),
             tasks: [],
-            events: events(COMMON_EVENTS.slice(0, 2), 500),
+            events: events(COMMON_EVENTS.slice(0, 4), 500),
             inputs: [],
             diff_stat: null,
         },
@@ -163,19 +183,44 @@ export function createState(): State {
             inputs: [{ ...bashPermission(10, 'ls'), answer: 'allow' }],
             diff_stat: null,
         },
+        {
+            run: run(9, t(7), { state: 'waiting_input', triage: { repo: 'invoicehub', kind: 'implement', app: 'invoicehub', plan: 'Check the export.' } }),
+            tasks: [],
+            events: events(COMMON_EVENTS.slice(0, 4), 700),
+            inputs: [
+                {
+                    id: 20,
+                    kind: 'question',
+                    question: 'The agent finished, but it made no commit.\n\nWhat the agent reported:\n\nThe export already handles umlauts: `ExportService` writes UTF-8 with a BOM.\n\nTell it what to do next, or close the run.',
+                    options: ['Nothing to change. Close the run.'],
+                    answer: null,
+                },
+            ],
+            diff_stat: null,
+        },
         { run: run(7, t(6), { state: 'cancelled', finished_at: minutes(90) }), tasks: [], events: [], inputs: [], diff_stat: null },
         { run: run(8, null, { state: 'approved', started_at: null, triage: null, worktree_path: null, branch: null, container_name: null, cost_usd: 0, input_tokens: 0, output_tokens: 0 }), tasks: [], events: [], inputs: [], diff_stat: null },
     ];
 
+    const log = (m: number, source: string, level: LogLine['level'], target: string, text: string): LogLine => ({ ts: ago(m), source, level, target, text });
     const logs: LogLine[] = [
-        { ts: ago(30), source: 'jar', text: 'Starting. Press Ctrl+C to stop everything.' },
-        { ts: ago(30), source: 'web', text: 'Server running at `http://127.0.0.1:8000`.' },
-        { ts: ago(29), source: 'schedule', text: 'poll-jira: 24 tickets, 3 new' },
-        { ts: ago(20), source: 'agents', text: 'run 1 preparing' },
-        { ts: ago(19), source: 'agents', text: 'run 1 running' },
-        { ts: ago(12), source: 'agents', text: 'run 3 stalled: no output for 12 minutes' },
-        { ts: ago(5), source: 'agents', text: 'run 5 failed: claude exited with status 1' },
-        { ts: ago(1), source: 'schedule', text: 'poll-jira ERROR: 401 Unauthorized' },
+        log(30, 'jar', 'info', '', 'started (pid 4242)'),
+        log(30, 'web', 'info', '', 'Server running at `http://127.0.0.1:8000`.'),
+        log(29, 'schedule', 'debug', 'app::jira::sync', 'Polling Jira jql=project = AUGDEV AND assignee = currentUser()'),
+        log(29, 'schedule', 'info', 'app::jira::sync', 'Jira poll done fetched=24 new=3'),
+        log(28, 'web', 'debug', 'laravel::request', 'GET / 200 52.2ms status=200'),
+        log(21, 'agents', 'info', 'app::agents::supervisor', 'Starting run run=1 state=Approved'),
+        log(21, 'agents', 'info', 'app::agents::workspace', 'Preparing the workspace ticket=AUGDEV-2300 repo=invoicehub app=invoicehub'),
+        log(21, 'agents', 'debug', 'app::agents::workspace', 'Ran command program=git args=worktree add /home/me/jar-work/AUGDEV-2300/invoicehub ok=true ms=212'),
+        log(20, 'agents', 'info', 'app::agents::supervisor', 'Agent process started run=1 pid=51234 resume=false'),
+        log(20, 'agents', 'debug', 'app::agents::supervisor', 'Agent event run=1 kind=assistant'),
+        log(19, 'agents', 'info', 'app::http::handlers::mcp', 'Agent asks for permission run=1 tool=Bash request=1'),
+        log(12, 'agents', 'warn', 'app::agents::supervisor', 'Run is silent; marked as stalled run=3 minutes=5'),
+        log(9, 'web', 'warn', 'laravel::request', 'GET /nope 404 4.7ms status=404'),
+        log(5, 'agents', 'error', 'app::agents::supervisor', 'Run failed run=5 error=claude exited with status 1: Credit balance is too low'),
+        log(3, 'schedule', 'warn', 'app::jira::write', 'Jira offers no such transition ticket=AUGDEV-2285 target=Review'),
+        log(1, 'schedule', 'error', 'app::jira::sync', 'Jira poll failed error=401 Unauthorized'),
+        log(0, 'agents', 'debug', 'app::agents::supervisor', 'Concurrency cap reached; run waits run=8 cap=2'),
     ];
 
     return {

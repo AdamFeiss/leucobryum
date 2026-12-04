@@ -38,6 +38,9 @@ pub struct Agents {
     pub server_port: Option<u16>,
     #[env("JAR_PERMISSION_TIMEOUT_SECS")]
     pub permission_timeout_secs: Option<u64>,
+    /// Comma separated style guide files that go into every agent's system prompt.
+    #[env("JAR_SKILL_FILES")]
+    pub skill_files: Option<String>,
 }
 
 fn home(rest: &str) -> String {
@@ -72,6 +75,18 @@ impl Agents {
         self.app_url
             .clone()
             .unwrap_or_else(|| format!("http://localhost:{}", self.server_port.unwrap_or(8000)))
+    }
+    /// The style guides for agents: the caveman skill and the technical writing skill, unless `JAR_SKILL_FILES` says
+    /// otherwise. An empty value turns them off.
+    pub fn skills(&self) -> Vec<String> {
+        match &self.skill_files {
+            Some(list) => list.split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect(),
+            None => vec![
+                "~/.claude/plugins/marketplaces/caveman/plugins/caveman/skills/caveman/SKILL.md".into(),
+                "~/gitlab/personal-claude/skills/technical-writing-style/SKILL.md".into(),
+                "~/gitlab/personal-claude/skills/technical-writing-style/REFERENCE.md".into(),
+            ],
+        }
     }
     pub fn permission_timeout(&self) -> u64 {
         self.permission_timeout_secs.unwrap_or(600)

@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route.post("/runs/{agent_run}/retry", runs::retry);
     route.post("/runs/{agent_run}/push", runs::push);
     route.post("/runs/{agent_run}/inputs/{input_request}/answer", runs::answer);
+    route.post("/runs/{agent_run}/permissions/answer", runs::answer_permissions);
 
     route.get("/logs", logs::index);
 

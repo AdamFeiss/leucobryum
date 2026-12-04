@@ -195,3 +195,17 @@ async fn concurrent_event_appends_get_distinct_sequence_numbers(_app: Applicatio
     assert_eq!(seqs, (0..24).collect::<Vec<_>>());
     Ok(())
 }
+
+#[test]
+fn front_matter_is_not_part_of_a_style_guide() {
+    use app::agents::skills::strip_frontmatter;
+    assert_eq!(strip_frontmatter("---\nname: x\n---\nBody"), "Body");
+    assert_eq!(strip_frontmatter("No front matter"), "No front matter");
+    assert_eq!(strip_frontmatter("---\nunclosed"), "---\nunclosed");
+}
+
+#[test]
+fn no_guides_add_nothing_to_the_prompt() {
+    assert_eq!(app::agents::skills::load(&[]), "");
+    assert_eq!(app::agents::skills::load(&["/no/such/file.md".to_string()]), "");
+}

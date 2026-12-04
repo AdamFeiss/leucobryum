@@ -57,9 +57,15 @@ export function get(path: string, query: URLSearchParams): Reply {
     if (path === '/logs') {
         const q = clean(query.get('q'));
         const source = clean(query.get('source'));
+        const LEVELS = ['trace', 'debug', 'info', 'warn', 'error'];
+        const level = LEVELS.includes(query.get('level') ?? '') ? query.get('level')! : 'info';
         const sources = [...new Set(state.logs.map((l) => l.source))].sort();
-        const lines = state.logs.filter((l) => (!source || l.source === source) && matches([l.text], q)).slice(-500);
-        return { component: 'Logs', props: { lines, sources, filters: { q, source } } };
+        const counts = Object.fromEntries(LEVELS.map((name) => [name, state.logs.filter((l) => l.level === name).length]));
+        const lines = state.logs
+            .filter((l) => LEVELS.indexOf(l.level) >= LEVELS.indexOf(level))
+            .filter((l) => (!source || l.source === source) && matches([l.text, l.target], q))
+            .slice(-500);
+        return { component: 'Logs', props: { lines, sources, counts, filters: { q, source, level } } };
     }
     if (path === '/settings') return { component: 'Settings', props: { settings: state.settings } };
     const m = /^\/runs\/(\d+)$/.exec(path);
@@ -105,6 +111,13 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         if (m[2] === 'cancel' && !TERMINAL.includes(r.state)) Object.assign(r, { state: 'cancelled', desired_state: 'cancel', finished_at: new Date().toISOString() });
         if (m[2] === 'retry' && r.state === 'failed') Object.assign(r, { state: 'approved', desired_state: 'run', error: null });
         if (m[2] === 'push') pushNote(data, 'push', 'Pushed. MR: https://gitlab.example/mr/999');
+        return { redirect: back };
+    }
+    if ((m = /^\/runs\/(\d+)\/permissions\/answer$/.exec(path))) {
+        const data = find(m[1]);
+        if (!data) return { notFound: true };
+        data.inputs.filter((i) => i.kind === 'permission' && i.answer === null).forEach((i) => (i.answer = String(body.answer)));
+        if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) data.run.state = 'running';
         return { redirect: back };
     }
     if ((m = /^\/runs\/(\d+)\/inputs\/(\d+)\/answer$/.exec(path))) {
@@ -155,9 +168,9 @@ export function tick() {
         if (r.state === 'running' && !r.stalled) {
             pushNote(data, 'progress', `Working… step ${data.events.length + 1}`);
             Object.assign(r, { last_event_at: new Date().toISOString(), cost_usd: +(r.cost_usd + 0.01).toFixed(2) });
-            state.logs.push({ ts: Date.now(), source: 'agents', text: `run ${r.id} event ${data.events.length}` });
+            state.logs.push({ ts: Date.now(), source: 'agents', level: 'debug', target: 'app::agents::supervisor', text: `Agent event run=${r.id} kind=assistant` });
         }
     }
-    if (Math.random() < 0.3) state.logs.push({ ts: Date.now(), source: 'web', text: 'GET / 200 3ms' });
+    if (Math.random() < 0.3) state.logs.push({ ts: Date.now(), source: 'web', level: 'debug', target: 'laravel::request', text: 'GET / 200 3ms status=200' });
     if (state.logs.length > 2000) state.logs.splice(0, state.logs.length - 2000);
 }

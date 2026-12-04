@@ -14,7 +14,7 @@ const form = useForm({ prompt: '', repo: '', app: '', kind: 'implement' });
 </script>
 
 <template>
-    <main class="mx-auto max-w-3xl p-6">
+    <main class="mx-auto max-w-5xl p-6">
         <Card>
             <CardHeader><CardTitle>New run</CardTitle></CardHeader>
             <CardContent>

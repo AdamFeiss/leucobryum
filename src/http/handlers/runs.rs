@@ -153,6 +153,29 @@ pub struct Answer {
     answer: String,
 }
 
+/// Answers every open permission request of the run at once ("Allow all" / "Deny all").
+pub async fn answer_permissions(run: AgentRun, Valid(form): Valid<Answer>) -> laravel::Result<Redirect> {
+    if !["allow", "deny"].contains(&form.answer.as_str()) {
+        return Err(laravel::abort(422));
+    }
+    let open = InputRequest::query()
+        .filter(
+            InputRequest::run_id.eq(run.id)
+                & InputRequest::kind.eq(InputKind::Permission)
+                & InputRequest::answer.is_null(),
+        )
+        .get()
+        .await?;
+    for mut input in open {
+        update!(input {
+            answer: Some(form.answer.clone()),
+            answered_at: Some(laravel::now())
+        })
+        .await?;
+    }
+    Ok(Redirect::back())
+}
+
 pub async fn answer(run: AgentRun, mut input: InputRequest, Valid(form): Valid<Answer>) -> laravel::Result<Redirect> {
     if input.run_id != run.id {
         return Err(laravel::abort(404));

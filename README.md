@@ -36,9 +36,17 @@ Runs left active by a crash are recovered the same way.
     cargo run -- jar:start           # web UI, Jira polling and the agent supervisor together
 
 `jar:start` runs this executable three times (`web`, `schedule:work`, `agents:supervise`), prefixes each line with the part's
-name and restarts a part that crashes. The combined output also goes to `storage/logs/runtime.log` (`JAR_LOG_FILE` moves it) and shows on the **Logs** page. Ctrl+C or SIGTERM stops all of them. `--no-web`, `--no-schedule` and `--no-agents`
+name and restarts a part that crashes. The combined output also goes to `storage/logs/runtime.log` (`JAR_LOG_FILE` moves it) and shows on the **Logs** page, with levels (`debug`, `info`, `warn`, `error`), sources and search. The parts log as JSON; `JAR_LOG_LEVEL` (default `info,app=debug`, same syntax as `RUST_LOG`) picks what they write. The page shows `info` and above by default. Ctrl+C or SIGTERM stops all of them. `--no-web`, `--no-schedule` and `--no-agents`
 leave a part out. Once the web server answers, it opens the UI in your default browser (`--no-browser` to skip).
 The UI listens on `127.0.0.1:8000`; change it with `SERVER_PORT` and `APP_URL` in `.env`. You can also run the parts yourself: `cargo run`, `cargo run -- schedule:work`, `cargo run -- agents:supervise`.
+
+## Style guides for agents
+
+Every agent gets the caveman skill and the technical writing skill in its system prompt, read from these files by default:
+`~/.claude/plugins/marketplaces/caveman/plugins/caveman/skills/caveman/SKILL.md` and
+`~/gitlab/personal-claude/skills/technical-writing-style/{SKILL,REFERENCE}.md`. Set `JAR_SKILL_FILES` to a comma separated list
+of other files, or to an empty value to turn them off. The guides apply to the agent's messages to you; commit messages, code
+and Jira comments stay plain technical English. A file that is missing is skipped with a warning in the log.
 
 ## UI development with mock data
 

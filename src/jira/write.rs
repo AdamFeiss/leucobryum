@@ -15,7 +15,11 @@ pub async fn transition(config: &Jira, key: &str, target: &str) -> laravel::Resu
             .any(|n| n.as_str().is_some_and(|n| n.to_lowercase() == wanted));
         matches.then(|| t["id"].as_str().map(str::to_string)).flatten()
     });
-    let Some(id) = id else { return Ok(false) };
+    let Some(id) = id else {
+        tracing::warn!(ticket = key, target, "Jira offers no such transition");
+        return Ok(false);
+    };
+    tracing::debug!(ticket = key, target, transition = %id, "Posting Jira transition");
     jira.post(format!("/rest/api/3/issue/{key}/transitions"))
         .json(json!({ "transition": { "id": id } }))
         .await?;

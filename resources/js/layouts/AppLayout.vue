@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { Monitor, Moon, Sun } from 'lucide-vue-next';
+import { Monitor, Moon, Sun } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { Button } from '@/components/ui/button';
 import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
@@ -26,7 +26,7 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
 <template>
     <div class="min-h-screen">
         <nav class="border-b">
-            <div class="mx-auto flex max-w-5xl items-center gap-6 px-6 py-3">
+            <div class="mx-auto flex max-w-screen-2xl items-center gap-6 px-6 py-3">
                 <span class="font-semibold">Jira Agent Runner</span>
                 <Link
                     v-for="link in links"

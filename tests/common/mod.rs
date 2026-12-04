@@ -13,13 +13,19 @@ pub fn dir(mode: &str) -> PathBuf {
 }
 
 fn script(mode: &str) -> String {
-    let slow = if mode == "slow" { "sleep 30" } else { "" };
-    let fail = if mode == "fail" { "echo boom >&2; exit 1" } else { "" };
+    let slow = if mode.contains("slow") { "sleep 30" } else { "" };
+    let commit = if mode.contains("commit") {
+        "git -c user.email=t@example.com -c user.name=T commit -q --allow-empty -m work"
+    } else {
+        ""
+    };
+    let fail = if mode.contains("fail") { "echo boom >&2; exit 1" } else { "" };
     format!(
         r##"#!/bin/bash
 cat > "$(dirname "$0")/last-prompt.txt"
 args="$*"
 if [[ "$args" == *"stream-json"* ]]; then
+  printf '%s' "$args" > "$(dirname "$0")/last-args.txt"
   sid=$(echo "$args" | grep -o -E -- '--(session-id|resume) [^ ]+' | awk '{{print $2}}')
   echo "{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"$sid\"}}"
   if [[ "$args" == *"--resume"* ]]; then
@@ -28,6 +34,7 @@ if [[ "$args" == *"stream-json"* ]]; then
   fi
   {fail}
   echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"name\":\"TodoWrite\",\"input\":{{\"todos\":[{{\"content\":\"Write code\",\"status\":\"completed\"}},{{\"content\":\"Run tests\",\"status\":\"in_progress\"}}]}}}}]}}}}"
+  {commit}
   {slow}
   echo "{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\",\"total_cost_usd\":0.25,\"usage\":{{\"input_tokens\":100,\"output_tokens\":50}}}}"
 else
@@ -38,7 +45,7 @@ fi
 }
 
 /// Builds an app wired to a fake `claude` script and a throwaway git repo called `demo`.
-/// `name` keeps each test's directory apart; `mode` picks the fake agent's behaviour (`ok`, `slow`, `fail`).
+/// `name` keeps each test's directory apart; `mode` picks the fake agent's behaviour (`ok`, `commit`, `slow`, `fail`).
 pub fn agent_app(name: &str, mode: &str) -> Application {
     let root = dir(name);
     let _ = std::fs::remove_dir_all(&root);
@@ -104,7 +111,24 @@ esac
         .status()
         .unwrap();
 
+    // Style guides for the agents: one with front matter, one without, and one that does not exist.
+    let guides = root.join("guides");
+    std::fs::create_dir_all(&guides).unwrap();
+    std::fs::write(
+        guides.join("caveman.md"),
+        "---\nname: caveman\n---\nRespond terse like caveman. UNIQUE-CAVEMAN-RULE",
+    )
+    .unwrap();
+    std::fs::write(guides.join("writing.md"), "Write short sentences. UNIQUE-WRITING-RULE").unwrap();
+    let skill_files = format!(
+        "{},{},{}",
+        guides.join("caveman.md").display(),
+        guides.join("writing.md").display(),
+        guides.join("missing.md").display()
+    );
+
     app::testing::configure()
+        .with_env("JAR_SKILL_FILES", &skill_files)
         .with_env("CLAUDE_BIN", bin.to_str().unwrap())
         .with_env("JAR_GLAB_BIN", glab.to_str().unwrap())
         .with_env("JAR_REPOS_ROOT", repos.to_str().unwrap())

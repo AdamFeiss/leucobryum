@@ -37,7 +37,7 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
 </script>
 
 <template>
-    <main class="mx-auto max-w-5xl space-y-4 p-6">
+    <main class="mx-auto max-w-screen-2xl space-y-4 p-6">
         <Link v-if="pending > 0" href="/inbox" class="block rounded border p-3 text-sm underline">
             {{ pending }} ticket(s) waiting in the inbox
         </Link>

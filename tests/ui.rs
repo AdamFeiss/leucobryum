@@ -213,3 +213,41 @@ async fn the_dashboard_filters_by_state_and_text(app: Application) -> laravel::R
         .has_count("runs", 0);
     Ok(())
 }
+
+#[laravel::test]
+async fn allow_all_answers_every_open_permission_of_the_run(app: Application) -> laravel::Result<()> {
+    use app::models::{InputKind, InputRequest};
+    let run = AgentRun::factory().create().await?;
+    let other = AgentRun::factory().create().await?;
+    for (run_id, kind) in [
+        (run.id, InputKind::Permission),
+        (run.id, InputKind::Permission),
+        (run.id, InputKind::Question),
+        (other.id, InputKind::Permission),
+    ] {
+        let mut input = InputRequest::factory().create().await?;
+        update!(input { run_id: run_id, kind: kind }).await?;
+    }
+
+    app.post(format!("/runs/{}/permissions/answer", run.id))
+        .form([("answer", "allow")])
+        .await
+        .assert_redirect();
+
+    let all = InputRequest::query().get().await?;
+    let answered = |run_id: i64, kind: InputKind| {
+        all.iter()
+            .filter(|i| i.run_id == run_id && i.kind == kind && i.answer.as_deref() == Some("allow"))
+            .count()
+    };
+    assert_eq!(answered(run.id, InputKind::Permission), 2);
+    // Questions and other runs are left alone.
+    assert_eq!(answered(run.id, InputKind::Question), 0);
+    assert_eq!(answered(other.id, InputKind::Permission), 0);
+
+    app.post(format!("/runs/{}/permissions/answer", run.id))
+        .form([("answer", "maybe")])
+        .await
+        .assert_status(422);
+    Ok(())
+}

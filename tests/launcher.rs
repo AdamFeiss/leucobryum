@@ -199,6 +199,7 @@ fn the_ui_url_follows_app_url_then_the_server_port() {
         app_url: app_url.map(String::from),
         server_port: port,
         permission_timeout_secs: None,
+        skill_files: None,
     };
 
     assert_eq!(agents(None, None, None).ui_url(), "http://localhost:8000");

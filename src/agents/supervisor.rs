@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
 use crate::agents::claude::{self, AgentArgs, DEFAULT_ALLOWED_TOOLS};
-use crate::agents::{Kind, stream, triage, workspace};
+use crate::agents::{Kind, skills, stream, triage, workspace};
 use crate::config::services::{Agents, Jira};
 use crate::jira;
 use crate::models::{AgentRun, DesiredState, InputKind, InputRequest, RunState, Setting, Ticket};
@@ -82,6 +82,7 @@ pub async fn recover_orphans(ctx: &Context) -> laravel::Result<()> {
     ] {
         for mut run in AgentRun::query().filter(AgentRun::state.eq(state)).get().await? {
             if !ctx.is_driven(run.id) {
+                tracing::warn!(run = run.id, state = ?state, "Run was active when the supervisor started; parked as paused");
                 update!(run {
                     state: RunState::Paused,
                     error: Some("Supervisor restarted. Resume to continue.".to_string())
@@ -130,11 +131,13 @@ pub async fn tick(ctx: &Context) -> laravel::Result<()> {
             continue;
         }
         if ctx.driven_count() >= cap {
+            tracing::debug!(run = run.id, cap, "Concurrency cap reached; run waits");
             break;
         }
         if !ctx.claim(run.id) {
             continue;
         }
+        tracing::info!(run = run.id, state = ?run.state, "Starting run");
         let ctx = ctx.clone();
         laravel::task::spawn(async move {
             let id = run.id;
@@ -156,6 +159,7 @@ async fn questions_answered(run_id: i64) -> laravel::Result<bool> {
 }
 
 async fn cancel_idle(mut run: AgentRun) -> laravel::Result<()> {
+    tracing::info!(run = run.id, "Cancelling a run that was not running");
     workspace::teardown(&run).await;
     update!(run {
         state: RunState::Cancelled,
@@ -166,6 +170,7 @@ async fn cancel_idle(mut run: AgentRun) -> laravel::Result<()> {
 }
 
 async fn fail(run_id: i64, message: &str) {
+    tracing::error!(run = run_id, error = message, "Run failed");
     if let Ok(mut run) = AgentRun::find_or_fail(run_id).await {
         let _ = stream::note(&run, "error", message).await;
         let _ = update!(run {
@@ -236,7 +241,11 @@ async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
         })
         .await?;
         jira_start(ctx, &run).await;
-        let system = system_prompt(&found, &prepared.instructions);
+        let system = format!(
+            "{}{}",
+            system_prompt(&found, &prepared.instructions),
+            skills::load(&ctx.agents.skills())
+        );
         let mut prompt = run.prompt.clone();
         let extra = first_prompt_context(ctx, &run, &prepared.review_context).await;
         if !extra.is_empty() {
@@ -248,9 +257,58 @@ async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
 
     let found: triage::Triage = serde_json::from_value(run.triage.clone().unwrap_or_default())
         .map_err(|e| laravel::Error::msg(e.to_string()))?;
-    let system = system_prompt(&found, "");
+    let system = format!("{}{}", system_prompt(&found, ""), skills::load(&ctx.agents.skills()));
+    if accepted_no_changes(run.id).await? {
+        tracing::info!(run = run.id, "The user closed a run that made no changes");
+        return complete(ctx, &mut run).await;
+    }
     let prompt = resume_prompt(run.id).await?;
     finish(ctx, run, &system, &prompt, true).await
+}
+
+/// The question the user sees when an implement run ends without a commit.
+pub const NO_CHANGES_QUESTION: &str = "The agent finished, but it made no commit.";
+/// The answer that closes such a run as it is. Any other answer is sent to the agent.
+pub const ACCEPT_NO_CHANGES: &str = "Nothing to change. Close the run.";
+
+fn is_implement(run: &AgentRun) -> bool {
+    run.triage.as_ref().and_then(|t| t["kind"].as_str()).unwrap_or("implement") == "implement"
+}
+
+/// An implement run that produced nothing is not done. Ask the user what to do instead of completing it.
+async fn ask_about_no_changes(run: &AgentRun) -> laravel::Result<()> {
+    let reported = run
+        .result
+        .as_ref()
+        .and_then(|r| r["summary_md"].as_str())
+        .unwrap_or("The agent gave no summary.");
+    let question = format!(
+        "{NO_CHANGES_QUESTION}\n\nWhat the agent reported:\n\n{reported}\n\nTell it what to do next, or close the run."
+    );
+    let options = Some(serde_json::json!([ACCEPT_NO_CHANGES]));
+    create!(InputRequest {
+        run_id: run.id,
+        kind: InputKind::Question,
+        question,
+        options
+    })
+    .await?;
+    tracing::info!(run = run.id, "No commit on the branch; the run waits for the user");
+    let mut run = AgentRun::find_or_fail(run.id).await?;
+    update!(run {
+        state: RunState::WaitingInput
+    })
+    .await?;
+    Ok(())
+}
+
+async fn accepted_no_changes(run_id: i64) -> laravel::Result<bool> {
+    let last = InputRequest::query()
+        .filter(InputRequest::run_id.eq(run_id) & InputRequest::kind.eq(InputKind::Question))
+        .order_by(InputRequest::id.desc())
+        .first()
+        .await?;
+    Ok(last.is_some_and(|q| q.answer.as_deref() == Some(ACCEPT_NO_CHANGES)))
 }
 
 async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, resume: bool) -> laravel::Result<()> {
@@ -263,6 +321,7 @@ async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, re
     }
     match run_agent(ctx, &mut run, system, prompt, resume).await? {
         Exit::Cancelled => {
+            tracing::info!(run = run.id, "Run cancelled");
             workspace::teardown(&run).await;
             update!(run {
                 state: RunState::Cancelled,
@@ -271,6 +330,7 @@ async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, re
             .await?;
         }
         Exit::Paused => {
+            tracing::info!(run = run.id, "Run paused");
             update!(run {
                 state: RunState::Paused
             })
@@ -290,10 +350,13 @@ async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, re
                 .count()
                 .await?;
             if open > 0 {
+                tracing::info!(run = run.id, open, "Agent asked a question; run waits for the user");
                 update!(run {
                     state: RunState::WaitingInput
                 })
                 .await?;
+            } else if is_implement(&run) && commits_ahead(&run).await == Some(0) {
+                ask_about_no_changes(&run).await?;
             } else {
                 complete(ctx, &mut run).await?;
             }
@@ -303,6 +366,7 @@ async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, re
 }
 
 async fn complete(ctx: &Context, run: &mut AgentRun) -> laravel::Result<()> {
+    tracing::info!(run = run.id, "Agent finished; finalizing");
     update!(run {
         state: RunState::Finalizing
     })
@@ -314,6 +378,7 @@ async fn complete(ctx: &Context, run: &mut AgentRun) -> laravel::Result<()> {
         finished_at: Some(laravel::now())
     })
     .await?;
+    tracing::info!(run = run.id, cost_usd = run.cost_usd, "Run completed");
     Ok(())
 }
 
@@ -342,12 +407,23 @@ fn system_prompt(triage: &triage::Triage, environment: &str) -> String {
     };
     format!(
         "You are an automated agent run by leucobryum. {goal}\n\
-         Use the `runner` MCP tools: `report_progress` for short status updates, `ask_user` when you are blocked and \
-         need a human decision (then end your turn immediately), `submit_result` when you are done.\n\
+         {RULES}\n\
          Plan from triage: {}\n{environment}",
         triage.plan
     )
 }
+
+/// Rules every agent gets, whatever the ticket says.
+pub const RULES: &str = "Rules:\n\
+    - Write everything in English: progress updates, questions, results, commit messages, code comments and Jira \
+    comments. The ticket and the code base may be German; your own text is not.\n\
+    - Use the `runner` MCP tools: `report_progress` for short status updates, `ask_user` to ask the human, \
+    `submit_result` when the work is finished.\n\
+    - Do not hand a ticket back. When the requirements are unclear, when the ticket seems to be done already, \
+    when what you find does not match the ticket, or when you must choose between options, call `ask_user` with \
+    your finding and the options, then end your turn immediately. You are resumed with the answer.\n\
+    - Call `submit_result` only when you did what the ticket asks and committed it (implement tickets), or \
+    documented your findings (explore tickets).";
 
 async fn resume_prompt(run_id: i64) -> laravel::Result<String> {
     let answered = InputRequest::query()
@@ -406,6 +482,7 @@ async fn jira_start(ctx: &Context, run: &AgentRun) {
         .unwrap_or_else(|_| "In Arbeit".into());
     let status = live_status(ctx, &ticket).await;
     if status.eq_ignore_ascii_case(&target) {
+        tracing::debug!(ticket = %ticket.jira_key, status, "Ticket already in the start status");
         return;
     }
     // Rework on a ticket that is already in review must not move it backwards.
@@ -422,7 +499,7 @@ async fn jira_start(ctx: &Context, run: &AgentRun) {
         return;
     }
     match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
-        Ok(true) => {}
+        Ok(true) => tracing::info!(ticket = %ticket.jira_key, from = status, to = %target, "Jira transition done"),
         Ok(false) => {
             let _ = stream::note(
                 run,
@@ -456,17 +533,30 @@ async fn jira_finish(ctx: &Context, run: &AgentRun) {
             .as_str()
             .or_else(|| result["summary_md"].as_str())
             .unwrap_or_default();
-        if !text.is_empty()
-            && let Err(e) = jira::comment(&ctx.jira, &ticket.jira_key, text).await
-        {
-            let _ = stream::note(run, "jira", &format!("Comment failed: {e}")).await;
+        if !text.is_empty() {
+            match jira::comment(&ctx.jira, &ticket.jira_key, text).await {
+                Ok(_) => tracing::info!(ticket = %ticket.jira_key, chars = text.len(), "Findings posted to Jira"),
+                Err(e) => {
+                    let _ = stream::note(run, "jira", &format!("Comment failed: {e}")).await;
+                }
+            }
         }
     }
     if live_status(ctx, &ticket).await.eq_ignore_ascii_case(&target) {
         return;
     }
+    // An implement run that committed nothing has nothing to review: do not move the ticket.
+    if triage_kind == "implement" && commits_ahead(run).await == Some(0) {
+        let _ = stream::note(
+            run,
+            "jira",
+            &format!("No commits on the branch, so {} keeps its Jira status.", ticket.jira_key),
+        )
+        .await;
+        return;
+    }
     match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
-        Ok(true) => {}
+        Ok(true) => tracing::info!(ticket = %ticket.jira_key, to = %target, "Jira transition done"),
         Ok(false) => {
             let _ = stream::note(
                 run,
@@ -479,6 +569,20 @@ async fn jira_finish(ctx: &Context, run: &AgentRun) {
             let _ = stream::note(run, "jira", &format!("Transition to '{target}' failed: {e}")).await;
         }
     }
+}
+
+/// Commits on the run's branch that the base does not have. `None` when it cannot be told.
+async fn commits_ahead(run: &AgentRun) -> Option<u32> {
+    let (dir, base) = (run.worktree_path.as_ref()?, run.base_ref.as_ref()?);
+    let out = tokio::process::Command::new("git")
+        .args(["rev-list", "--count", &format!("{base}..HEAD")])
+        .current_dir(dir)
+        .output()
+        .await
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().parse().ok())?
 }
 
 async fn signal_term(pid: u32) {
@@ -530,6 +634,7 @@ async fn run_agent(
         .map_err(|e| laravel::Error::msg(format!("cannot start {}: {e}", ctx.agents.claude())))?;
 
     let pid = child.id();
+    tracing::info!(run = run.id, pid, resume, session = %session_id, cwd = %cwd, "Agent process started");
     let session = Some(session_id);
     update!(run {
         state: RunState::Running,
@@ -564,6 +669,7 @@ async fn run_agent(
             line = lines.next_line() => match line {
                 Ok(Some(line)) => {
                     if let Some(event) = stream::parse_line(&line) {
+                        tracing::debug!(run = run.id, kind = %event.kind, "Agent event");
                         stream::record(run, event).await?;
                     }
                 }
@@ -579,6 +685,7 @@ async fn run_agent(
                 let current = AgentRun::find_or_fail(run.id).await?;
                 if current.desired_state != DesiredState::Run {
                     wanted = current.desired_state;
+                    tracing::info!(run = run.id, wanted = ?wanted, "Stopping the agent process");
                     if let Some(pid) = pid { signal_term(pid).await; }
                     break;
                 }
@@ -600,6 +707,7 @@ async fn run_agent(
         .ok()
         .and_then(Result::ok)
         .unwrap_or_default();
+    tracing::info!(run = run.id, status = ?status, "Agent process exited");
     if !stderr_text.trim().is_empty() {
         stream::note(run, "stderr", stderr_text.trim()).await?;
     }
@@ -623,6 +731,7 @@ pub async fn detect_stalls(minutes: u64) -> laravel::Result<usize> {
         .await?;
     let count = silent.len();
     for mut run in silent {
+        tracing::warn!(run = run.id, minutes, "Run is silent; marked as stalled");
         update!(run { stalled: true }).await?;
     }
     Ok(count)
