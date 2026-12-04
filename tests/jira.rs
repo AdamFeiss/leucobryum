@@ -163,3 +163,33 @@ async fn the_inbox_lists_only_pending_tickets(app: Application) -> laravel::Resu
         .equals("tickets.0.jira_key", pending.jira_key.as_str());
     Ok(())
 }
+
+#[laravel::test]
+async fn the_inbox_filters_by_text_and_status(app: Application) -> laravel::Result<()> {
+    let mut a = Ticket::factory().create().await?;
+    laravel::model::update!(a {
+        summary: "Fix the zebra".to_string(),
+        jira_status: "In Review".to_string()
+    })
+    .await?;
+    Ticket::factory().create().await?;
+
+    app.get("/inbox?q=ZEBRA")
+        .await
+        .assert_inertia()
+        .has_count("tickets", 1)
+        .equals("tickets.0.jira_key", a.jira_key.as_str())
+        .equals("total", 2);
+
+    app.get("/inbox?status=In%20Review")
+        .await
+        .assert_inertia()
+        .has_count("tickets", 1)
+        .has_count("statuses", 2);
+
+    app.get("/inbox?q=nothing-matches")
+        .await
+        .assert_inertia()
+        .has_count("tickets", 0);
+    Ok(())
+}

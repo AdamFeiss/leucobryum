@@ -72,6 +72,7 @@ pub struct AgentRun {
     pub mcp_token: Option<String>,
     pub result: Option<serde_json::Value>,
     pub base_ref: Option<String>,
+    pub existing: Option<serde_json::Value>,
     pub started_at: Option<Timestamp>,
     pub last_event_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,

@@ -171,3 +171,45 @@ async fn settings_reject_a_zero_concurrency_cap(app: Application) -> laravel::Re
     assert!(Setting::get("agents.max_concurrent").await?.is_none());
     Ok(())
 }
+
+#[laravel::test]
+async fn the_dashboard_filters_by_state_and_text(app: Application) -> laravel::Result<()> {
+    let mut failed = AgentRun::factory().create().await?;
+    update!(failed {
+        state: RunState::Failed,
+        prompt: "refactor the zebra module".to_string()
+    })
+    .await?;
+    let mut waiting = AgentRun::factory().create().await?;
+    update!(waiting {
+        state: RunState::WaitingInput
+    })
+    .await?;
+
+    app.get("/?state=failed")
+        .await
+        .assert_inertia()
+        .has_count("runs", 1)
+        .equals("runs.0.id", failed.id)
+        .equals("counts.failed", 1)
+        .equals("counts.attention", 1)
+        .equals("total", 2);
+
+    app.get("/?state=attention")
+        .await
+        .assert_inertia()
+        .has_count("runs", 1)
+        .equals("runs.0.id", waiting.id);
+
+    app.get("/?q=ZEBRA")
+        .await
+        .assert_inertia()
+        .has_count("runs", 1)
+        .equals("runs.0.id", failed.id);
+
+    app.get("/?q=zebra&state=attention")
+        .await
+        .assert_inertia()
+        .has_count("runs", 0);
+    Ok(())
+}

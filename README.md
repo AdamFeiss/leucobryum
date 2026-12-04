@@ -11,7 +11,11 @@ The `@aug` npm scope needs the GitLab registry in `~/.npmrc`.
 1. `schedule:work` polls Jira every 5 minutes (JQL is a setting). New tickets land in the **Inbox** as `pending`.
 2. **Start agent** creates a run. The supervisor (`agents:supervise`) picks it up, up to the concurrency cap.
 3. **Triage**: a read-only `claude -p` decides repo, kind (`explore` or `implement`) and pymiddleware app.
-4. **Workspace**: a git worktree `feature/<key>-<slug>` below `JAR_WORKSPACE_ROOT`. For a pymiddleware app that is running,
+4. **Workspace**: a git worktree below `JAR_WORKSPACE_ROOT`. If the ticket already has work, the agent continues it: an open
+   merge request (found with `glab`, which holds your GitLab login) names the branch, otherwise a remote branch containing the
+   ticket key is used. Else a new `feature/<key>-<slug>` is created. The first prompt then also carries the Jira status and
+   comments and the open review threads of the merge request. A ticket already in a status listed under
+   "do not move" (default `Review`) keeps its status. For a pymiddleware app that is running,
    also a sidecar container from the same image with the worktree mounted and its own database (`<db>_<key>`).
 5. **Agent**: `claude -p --output-format stream-json`, wired to a per-run MCP endpoint (`/api/mcp/runs/<token>`) with the tools
    `report_progress`, `ask_user`, `submit_result` and the permission prompt `approve`. Anything outside the allowed-tools

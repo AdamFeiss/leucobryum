@@ -110,13 +110,24 @@ pub async fn retry(mut run: AgentRun) -> laravel::Result<Redirect> {
     Ok(Redirect::back())
 }
 
-/// Pushes the run's branch and asks GitLab to open a merge request (push options).
+/// Pushes the run's branch. A new branch also asks GitLab to open a merge request (push options);
+/// a branch that already has an open merge request only updates it.
 pub async fn push(run: AgentRun) -> laravel::Result<Redirect> {
     let (Some(dir), Some(branch)) = (&run.worktree_path, &run.branch) else {
         return Ok(Redirect::back());
     };
+    let has_open_mr = run.existing.as_ref().is_some_and(|e| e["mr"]["state"] == "opened");
+    let mut args = vec![
+        "push".to_string(),
+        "-u".into(),
+        "origin".into(),
+        format!("HEAD:refs/heads/{branch}"),
+    ];
+    if !has_open_mr {
+        args.extend(["-o".to_string(), "merge_request.create".into()]);
+    }
     let out = Command::new("git")
-        .args(["push", "-u", "origin", branch, "-o", "merge_request.create"])
+        .args(&args)
         .current_dir(dir)
         .output()
         .await

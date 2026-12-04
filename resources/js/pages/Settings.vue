@@ -11,6 +11,7 @@ const props = defineProps<{
         stall_minutes: number;
         transition_start: string;
         transition_review: string;
+        skip_start_statuses: string;
         allowed_tools: string;
     };
 }>();
@@ -36,6 +37,10 @@ const form = useForm({ ...props.settings });
                         <label class="block text-sm">
                             Status when an agent finishes
                             <input v-model="form.transition_review" class="mt-1 w-full rounded border p-2" />
+                        </label>
+                        <label class="col-span-2 block text-sm">
+                            Do not move a ticket to the start status when it is in one of these (comma separated)
+                            <input v-model="form.skip_start_statuses" class="mt-1 w-full rounded border p-2" placeholder="Review" />
                         </label>
                         <label class="block text-sm">
                             Max parallel agents

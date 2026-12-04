@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import AppLayout from '../layouts/AppLayout.vue';
+import FilterBar from '../components/FilterBar.vue';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@aug/digisuite-ui-bundle/ui';
 
 interface Ticket {
@@ -13,7 +15,15 @@ interface Ticket {
 }
 
 defineOptions({ layout: AppLayout });
-defineProps<{ tickets: Ticket[] }>();
+const props = defineProps<{
+    tickets: Ticket[];
+    total: number;
+    statuses: string[];
+    filters: { q: string | null; status: string | null };
+}>();
+
+const options = computed(() => props.statuses.map((value) => ({ value, label: value })));
+const filtered = computed(() => props.filters.q || props.filters.status);
 
 const act = (ticket: Ticket, action: 'approve' | 'dismiss') =>
     router.post(`/inbox/${ticket.id}/${action}`, {}, { preserveScroll: true });
@@ -27,7 +37,18 @@ const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
             <Button variant="outline" @click="sync">Sync now</Button>
         </header>
 
-        <p v-if="tickets.length === 0" class="text-muted-foreground text-sm">
+        <FilterBar
+            :q="filters.q ?? ''"
+            param="status"
+            :value="filters.status ?? ''"
+            :options="options"
+            all-label="All Jira statuses"
+            placeholder="Search tickets: key, summary, description, assignee"
+            :summary="filtered ? `${tickets.length} of ${total}` : undefined"
+        />
+
+        <p v-if="tickets.length === 0 && filtered" class="text-muted-foreground text-sm">No ticket matches this filter.</p>
+        <p v-else-if="tickets.length === 0" class="text-muted-foreground text-sm">
             No pending tickets. New tickets assigned to you show up here.
         </p>
 

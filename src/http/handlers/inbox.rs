@@ -2,19 +2,52 @@ use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use serde_json::json;
 
 use crate::config::services::Jira;
+use crate::http::filters::{clean, matches_text};
 use crate::jira::sync_tickets;
 use crate::models::{AgentRun, InboxState, Ticket};
 
-pub async fn index() -> laravel::Result<Page> {
-    let tickets = Ticket::query()
+#[laravel::query]
+pub struct InboxFilters {
+    q: Option<String>,
+    status: Option<String>,
+}
+
+pub async fn index(Query(filters): Query<InboxFilters>) -> laravel::Result<Page> {
+    let pending = Ticket::query()
         .filter(Ticket::inbox_state.eq(InboxState::Pending))
         .order_by(Ticket::first_seen_at.desc())
         .get()
         .await?;
+    let total = pending.len();
+    let mut statuses: Vec<String> = pending.iter().map(|t| t.jira_status.clone()).collect();
+    statuses.sort();
+    statuses.dedup();
 
-    Ok(inertia::render("Inbox", props! { tickets }))
+    let status = clean(&filters.status).map(str::to_string);
+    let q = clean(&filters.q).map(str::to_string);
+    let tickets: Vec<Ticket> = pending
+        .into_iter()
+        .filter(|t| status.as_deref().is_none_or(|s| t.jira_status == s))
+        .filter(|t| {
+            q.as_deref().is_none_or(|q| {
+                matches_text(
+                    &[
+                        &t.jira_key,
+                        &t.summary,
+                        t.description.as_deref().unwrap_or(""),
+                        t.assignee.as_deref().unwrap_or(""),
+                    ],
+                    q,
+                )
+            })
+        })
+        .collect();
+
+    let filters = json!({ "q": q, "status": status });
+    Ok(inertia::render("Inbox", props! { tickets, filters, statuses, total }))
 }
 
 pub async fn sync(config: Section<Jira>) -> laravel::Result<Redirect> {

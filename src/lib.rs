@@ -3,6 +3,7 @@ mod app;
 pub mod config;
 mod console;
 pub mod events;
+pub mod gitlab;
 pub mod http;
 pub mod jira;
 pub mod launcher;

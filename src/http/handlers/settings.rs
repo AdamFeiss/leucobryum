@@ -13,6 +13,7 @@ pub async fn show() -> laravel::Result<Page> {
         "stall_minutes": Setting::number("agents.stall_minutes", 5).await?,
         "transition_start": Setting::string("jira.transition.start", "In Arbeit").await?,
         "transition_review": Setting::string("jira.transition.review", "Review").await?,
+        "skip_start_statuses": Setting::string("jira.skip_start_statuses", "Review").await?,
         "allowed_tools": Setting::string("agents.allowed_tools", DEFAULT_ALLOWED_TOOLS).await?,
     });
     Ok(inertia::render("Settings", props! { settings }))
@@ -31,6 +32,7 @@ pub struct UpdateSettings {
     transition_start: String,
     #[validate(required)]
     transition_review: String,
+    skip_start_statuses: Option<String>,
     #[validate(required)]
     allowed_tools: String,
 }
@@ -41,6 +43,11 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
     Setting::put("agents.stall_minutes", json!(form.stall_minutes)).await?;
     Setting::put("jira.transition.start", json!(form.transition_start)).await?;
     Setting::put("jira.transition.review", json!(form.transition_review)).await?;
+    Setting::put(
+        "jira.skip_start_statuses",
+        json!(form.skip_start_statuses.unwrap_or_default()),
+    )
+    .await?;
     Setting::put("agents.allowed_tools", json!(form.allowed_tools)).await?;
     Ok(Redirect::back())
 }

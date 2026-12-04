@@ -141,6 +141,17 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
                         <p>{{ run.triage.plan }}</p>
                         <p v-if="run.branch" class="text-muted-foreground break-all">{{ run.branch }}<br />{{ run.worktree_path }}</p>
                         <p v-if="run.container_name" class="text-muted-foreground">Sidecar: {{ run.container_name }}</p>
+                        <p v-if="run.existing?.branch">
+                            <b>Continuing</b> existing branch
+                            <span class="break-all">{{ run.existing.branch }}</span>
+                        </p>
+                        <p v-if="run.existing?.mr">
+                            <b>MR</b>
+                            <a :href="run.existing.mr.web_url" target="_blank" rel="noopener" class="underline">
+                                !{{ run.existing.mr.iid }}
+                            </a>
+                            ({{ run.existing.mr.state }})
+                        </p>
                     </CardContent>
                 </Card>
                 <Card v-if="diff_stat">

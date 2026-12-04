@@ -5,6 +5,7 @@ use tokio::process::Command;
 
 use crate::agents::triage::Triage;
 use crate::config::services::Agents;
+use crate::gitlab::{GitLab, Mr, best_mr, find_existing_branch, parse_remote};
 use crate::models::AgentRun;
 
 pub struct Prepared {
@@ -15,6 +16,10 @@ pub struct Prepared {
     pub db: Option<String>,
     /// Environment notes appended to the agent's system prompt.
     pub instructions: String,
+    /// Work that already existed for the ticket (remote branch, merge request). Stored on the run.
+    pub existing: Option<serde_json::Value>,
+    /// Open review threads and comments from the existing merge request, for the agent's first prompt.
+    pub review_context: String,
 }
 
 fn err(msg: impl Into<String>) -> laravel::Error {
@@ -91,13 +96,51 @@ async fn base_ref(repo: &str) -> String {
     "HEAD".to_string()
 }
 
+/// Remote branches, newest commit first, without the `origin/` prefix.
+async fn remote_branches(repo: &str) -> Vec<String> {
+    let out = run(
+        "git",
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+            "refs/remotes/origin",
+        ],
+        Some(repo),
+    )
+    .await
+    .unwrap_or_default();
+    out.lines()
+        .filter_map(|l| l.strip_prefix("origin/"))
+        .filter(|b| *b != "HEAD")
+        .map(str::to_string)
+        .collect()
+}
+
+/// Checks the existing remote branch out into a new worktree. A local branch of that name is reused as it is.
+async fn add_existing_worktree(repo: &str, worktree: &str, branch: &str) -> laravel::Result<()> {
+    let remote = format!("origin/{branch}");
+    let local_exists = run(
+        "git",
+        &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")],
+        Some(repo),
+    )
+    .await
+    .is_ok();
+    if local_exists {
+        run("git", &["worktree", "add", worktree, branch], Some(repo)).await?;
+        let _ = run("git", &["merge", "--ff-only", &remote], Some(worktree)).await;
+    } else {
+        run("git", &["worktree", "add", "-b", branch, worktree, &remote], Some(repo)).await?;
+    }
+    Ok(())
+}
+
 pub async fn prepare(agents: &Agents, key: &str, summary: &str, triage: &Triage) -> laravel::Result<Prepared> {
     let repo = format!("{}/{}", agents.repos(), triage.repo);
     if !Path::new(&repo).join(".git").exists() {
         return Err(err(format!("{repo} is not a git repository")));
     }
-    let slug = slug(key, summary);
-    let branch = format!("feature/{slug}");
     let worktree = format!(
         "{}/{}/{}",
         agents.workspace(),
@@ -106,18 +149,52 @@ pub async fn prepare(agents: &Agents, key: &str, summary: &str, triage: &Triage)
     );
     let base = base_ref(&repo).await;
 
+    // Is there work on this ticket already? An open merge request names the branch; else look for a branch with the key.
+    let (mr, mr_note) = existing_mr(agents, &repo, key).await;
+    let branches = remote_branches(&repo).await;
+    let existing_branch = mr
+        .as_ref()
+        .filter(|m| m.is_open() && branches.contains(&m.source_branch))
+        .map(|m| m.source_branch.clone())
+        .or_else(|| find_existing_branch(&branches, key));
+
+    let branch = existing_branch
+        .clone()
+        .unwrap_or_else(|| format!("feature/{}", slug(key, summary)));
     if !Path::new(&worktree).exists() {
         std::fs::create_dir_all(Path::new(&worktree).parent().unwrap()).map_err(|e| err(e.to_string()))?;
-        let added = run(
+        if existing_branch.is_some() {
+            add_existing_worktree(&repo, &worktree, &branch).await?;
+        } else if run(
             "git",
             &["worktree", "add", "-b", &branch, &worktree, &base],
             Some(&repo),
         )
-        .await;
-        if added.is_err() {
+        .await
+        .is_err()
+        {
             run("git", &["worktree", "add", &worktree, &branch], Some(&repo)).await?;
         }
     }
+
+    let mut instructions =
+        format!("You work in a git worktree at {worktree} on branch {branch}. Commit your work there. Do not push.");
+    let mut review_context = String::new();
+    if existing_branch.is_some() {
+        instructions.push_str(&format!(
+            "\n\nThis ticket already has work: branch `{branch}` exists on the remote and is checked out for you. \
+             Continue from it. Read `git log` and the diff against `{base}` first. Do not start over, do not create another branch."
+        ));
+    }
+    if let Some(mr) = &mr {
+        instructions.push_str(&format!(
+            "\nIts merge request is !{} ({}, {}): {}. Address open review threads by committing to the same branch.",
+            mr.iid, mr.state, mr.title, mr.web_url
+        ));
+        review_context = mr_note;
+    }
+    let existing =
+        (existing_branch.is_some() || mr.is_some()).then(|| serde_json::json!({ "branch": existing_branch, "mr": mr }));
 
     let mut prepared = Prepared {
         worktree: worktree.clone(),
@@ -125,9 +202,9 @@ pub async fn prepare(agents: &Agents, key: &str, summary: &str, triage: &Triage)
         base_ref: base,
         container: None,
         db: None,
-        instructions: format!(
-            "You work in a git worktree at {worktree} on branch {branch}. Commit your work there. Do not push."
-        ),
+        instructions,
+        existing,
+        review_context,
     };
 
     if let Some(app) = triage
@@ -334,4 +411,28 @@ pub async fn teardown(run_row: &AgentRun) {
         )
         .await;
     }
+}
+
+/// The ticket's merge request and its open discussions. Failures only cost context, so they are reported as text.
+async fn existing_mr(agents: &Agents, repo: &str, key: &str) -> (Option<Mr>, String) {
+    let Ok(url) = run("git", &["remote", "get-url", "--push", "origin"], Some(repo)).await else {
+        return (None, String::new());
+    };
+    let Some((host, project)) = parse_remote(&url) else {
+        return (None, String::new());
+    };
+    let gitlab = GitLab { glab: agents.glab() };
+    let mrs = match gitlab.mrs_for(&host, &project, key).await {
+        Ok(mrs) => mrs,
+        Err(e) => return (None, format!("(Could not look up the merge request: {e})")),
+    };
+    let Some(mr) = best_mr(&mrs).cloned() else {
+        return (None, String::new());
+    };
+    let text = match gitlab.discussions(&host, &project, mr.iid).await {
+        Ok(text) if text.is_empty() => "(no open review threads)".to_string(),
+        Ok(text) => text,
+        Err(e) => format!("(Could not read the review threads: {e})"),
+    };
+    (Some(mr), text)
 }

@@ -59,6 +59,44 @@ pub fn agent_app(name: &str, mode: &str) -> Application {
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "init"]);
 
+    // A bare remote, so branches can exist on "origin". Its push URL looks like the real GitLab so the project can be derived.
+    let bare = root.join("origin.git");
+    assert!(
+        Command::new("git")
+            .args(["init", "-q", "--bare", bare.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    git(&["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    git(&[
+        "remote",
+        "set-url",
+        "--push",
+        "origin",
+        "ssh://git@gitlab.test:2244/acme/apps/demo.git",
+    ]);
+
+    // A fake `glab`: serves merge_requests.json / discussions.json from the test directory (default: empty).
+    let glab = root.join("glab");
+    std::fs::write(
+        &glab,
+        r#"#!/bin/sh
+dir="$(dirname "$0")"
+case "$4" in
+  *discussions*) cat "$dir/discussions.json" 2>/dev/null || echo '[]' ;;
+  *merge_requests*) cat "$dir/merge_requests.json" 2>/dev/null || echo '[]' ;;
+  *) echo '[]' ;;
+esac
+"#,
+    )
+    .unwrap();
+    Command::new("chmod")
+        .args(["+x", glab.to_str().unwrap()])
+        .status()
+        .unwrap();
+
     let bin = root.join("claude");
     std::fs::write(&bin, script(mode)).unwrap();
     Command::new("chmod")
@@ -68,6 +106,7 @@ pub fn agent_app(name: &str, mode: &str) -> Application {
 
     app::testing::configure()
         .with_env("CLAUDE_BIN", bin.to_str().unwrap())
+        .with_env("JAR_GLAB_BIN", glab.to_str().unwrap())
         .with_env("JAR_REPOS_ROOT", repos.to_str().unwrap())
         .with_env("JAR_WORKSPACE_ROOT", root.join("ws").to_str().unwrap())
         .with_env("JAR_PERMISSION_TIMEOUT_SECS", "2")
@@ -104,4 +143,36 @@ pub fn jira_transitions() -> serde_json::Value {
         { "id": "31", "name": "Start", "to": { "name": "In Arbeit" } },
         { "id": "41", "name": "Finish", "to": { "name": "Review" } },
     ]})
+}
+
+/// Puts a branch with one commit on the test remote, as a colleague would have.
+pub fn push_remote_branch(name: &str, branch: &str, file: &str) {
+    let root = dir(name);
+    let repo = root.join("repos/demo");
+    let bare = root.join("origin.git");
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .args(["-c", "user.email=c@example.com", "-c", "user.name=C"])
+            .args(args)
+            .current_dir(&repo)
+            .status()
+            .unwrap();
+        assert!(ok.success(), "git {args:?}");
+    };
+    git(&["checkout", "-q", "-b", branch]);
+    std::fs::write(repo.join(file), "work in progress").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "colleague work"]);
+    git(&[
+        "push",
+        "-q",
+        bare.to_str().unwrap(),
+        &format!("{branch}:refs/heads/{branch}"),
+    ]);
+    git(&["checkout", "-q", "-"]);
+    git(&["branch", "-q", "-D", branch]);
+}
+
+pub fn write(name: &str, file: &str, content: &serde_json::Value) {
+    std::fs::write(dir(name).join(file), content.to_string()).unwrap();
 }

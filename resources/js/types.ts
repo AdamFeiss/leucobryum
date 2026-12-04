@@ -29,6 +29,10 @@ export interface Run {
     last_event_at: string | null;
     finished_at: string | null;
     result: { summary_md?: string; findings_md?: string } | null;
+    existing: {
+        branch: string | null;
+        mr: { iid: number; title: string; state: string; web_url: string; source_branch: string } | null;
+    } | null;
 }
 
 export interface RunTask {

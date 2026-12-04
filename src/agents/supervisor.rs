@@ -232,11 +232,17 @@ async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
             container_name: prepared.container.clone(),
             db_name: prepared.db.clone(),
             mcp_token: Some(token),
+            existing: prepared.existing.clone(),
         })
         .await?;
         jira_start(ctx, &run).await;
         let system = system_prompt(&found, &prepared.instructions);
-        let prompt = run.prompt.clone();
+        let mut prompt = run.prompt.clone();
+        let extra = first_prompt_context(ctx, &run, &prepared.review_context).await;
+        if !extra.is_empty() {
+            prompt.push_str("\n\n---\n");
+            prompt.push_str(&extra);
+        }
         return finish(ctx, run, &system, &prompt, false).await;
     }
 
@@ -360,6 +366,36 @@ async fn resume_prompt(run_id: i64) -> laravel::Result<String> {
     })
 }
 
+/// The ticket's live Jira status, falling back to the one stored at the last poll.
+async fn live_status(ctx: &Context, ticket: &Ticket) -> String {
+    jira::status(&ctx.jira, &ticket.jira_key)
+        .await
+        .unwrap_or_else(|_| ticket.jira_status.clone())
+}
+
+/// Jira status and comments plus review threads of an existing merge request, for the agent's first prompt.
+async fn first_prompt_context(ctx: &Context, run: &AgentRun, review: &str) -> String {
+    let mut out = String::new();
+    if let Some(ticket) = match run.ticket_id {
+        Some(id) => Ticket::find(id).await.ok().flatten(),
+        None => None,
+    } {
+        out.push_str(&format!("Jira status: {}\n", live_status(ctx, &ticket).await));
+        if let Ok(comments) = jira::comments(&ctx.jira, &ticket.jira_key, 15).await
+            && !comments.is_empty()
+        {
+            out.push_str(&format!(
+                "\nJira comments, oldest first:\n{}",
+                jira::format_comments(&comments)
+            ));
+        }
+    }
+    if !review.is_empty() {
+        out.push_str(&format!("\nMerge request review:\n{review}"));
+    }
+    out
+}
+
 async fn jira_start(ctx: &Context, run: &AgentRun) {
     let Some(ticket_id) = run.ticket_id else { return };
     let Ok(ticket) = Ticket::find_or_fail(ticket_id).await else {
@@ -368,6 +404,23 @@ async fn jira_start(ctx: &Context, run: &AgentRun) {
     let target = Setting::string("jira.transition.start", "In Arbeit")
         .await
         .unwrap_or_else(|_| "In Arbeit".into());
+    let status = live_status(ctx, &ticket).await;
+    if status.eq_ignore_ascii_case(&target) {
+        return;
+    }
+    // Rework on a ticket that is already in review must not move it backwards.
+    let skip = Setting::string("jira.skip_start_statuses", "Review")
+        .await
+        .unwrap_or_default();
+    if jira::status_in(&status, &skip) {
+        let _ = stream::note(
+            run,
+            "jira",
+            &format!("{} is in '{status}'; its status stays as it is.", ticket.jira_key),
+        )
+        .await;
+        return;
+    }
     match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
         Ok(true) => {}
         Ok(false) => {
@@ -408,6 +461,9 @@ async fn jira_finish(ctx: &Context, run: &AgentRun) {
         {
             let _ = stream::note(run, "jira", &format!("Comment failed: {e}")).await;
         }
+    }
+    if live_status(ctx, &ticket).await.eq_ignore_ascii_case(&target) {
+        return;
     }
     match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
         Ok(true) => {}

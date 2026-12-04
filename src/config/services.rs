@@ -28,6 +28,8 @@ pub struct Agents {
     pub repos_root: Option<String>,
     #[env("JAR_PYMIDDLEWARE_DIR")]
     pub pymiddleware_dir: Option<String>,
+    #[env("JAR_GLAB_BIN")]
+    pub glab_bin: Option<String>,
     #[env("JAR_PUBLIC_URL")]
     pub public_url: Option<String>,
     #[env("APP_URL")]
@@ -45,6 +47,9 @@ fn home(rest: &str) -> String {
 impl Agents {
     pub fn claude(&self) -> String {
         self.claude_bin.clone().unwrap_or_else(|| "claude".into())
+    }
+    pub fn glab(&self) -> String {
+        self.glab_bin.clone().unwrap_or_else(|| "glab".into())
     }
     pub fn workspace(&self) -> String {
         self.workspace_root.clone().unwrap_or_else(|| home("jar-workspaces"))

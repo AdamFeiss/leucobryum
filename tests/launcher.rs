@@ -191,6 +191,7 @@ fn the_ui_url_follows_app_url_then_the_server_port() {
     use app::config::services::Agents;
     let agents = |app_url: Option<&str>, port, public: Option<&str>| Agents {
         claude_bin: None,
+        glab_bin: None,
         workspace_root: None,
         repos_root: None,
         pymiddleware_dir: None,
