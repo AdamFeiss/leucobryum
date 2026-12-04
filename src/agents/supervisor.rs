@@ -272,7 +272,11 @@ pub const NO_CHANGES_QUESTION: &str = "The agent finished, but it made no commit
 pub const ACCEPT_NO_CHANGES: &str = "Nothing to change. Close the run.";
 
 fn is_implement(run: &AgentRun) -> bool {
-    run.triage.as_ref().and_then(|t| t["kind"].as_str()).unwrap_or("implement") == "implement"
+    run.triage
+        .as_ref()
+        .and_then(|t| t["kind"].as_str())
+        .unwrap_or("implement")
+        == "implement"
 }
 
 /// An implement run that produced nothing is not done. Ask the user what to do instead of completing it.
@@ -373,6 +377,7 @@ async fn complete(ctx: &Context, run: &mut AgentRun) -> laravel::Result<()> {
     .await?;
     jira_finish(ctx, run).await;
     workspace::teardown(run).await;
+    workspace::release_worktree(&ctx.agents, run).await;
     update!(run {
         state: RunState::Completed,
         finished_at: Some(laravel::now())
@@ -550,7 +555,10 @@ async fn jira_finish(ctx: &Context, run: &AgentRun) {
         let _ = stream::note(
             run,
             "jira",
-            &format!("No commits on the branch, so {} keeps its Jira status.", ticket.jira_key),
+            &format!(
+                "No commits on the branch, so {} keeps its Jira status.",
+                ticket.jira_key
+            ),
         )
         .await;
         return;

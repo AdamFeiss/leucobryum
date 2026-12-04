@@ -177,7 +177,13 @@ async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Resu
         set_state(run.id, RunState::WaitingInput, RunState::Running).await?;
     }
 
-    tracing::info!(run = run.id, tool, request = request.id, answer = answer.as_deref(), "Permission decided");
+    tracing::info!(
+        run = run.id,
+        tool,
+        request = request.id,
+        answer = answer.as_deref(),
+        "Permission decided"
+    );
     let verdict = match answer.as_deref() {
         Some("allow") | Some(ALLOW_ALWAYS) => json!({ "behavior": "allow", "updatedInput": input }),
         Some("deny") | None => {
@@ -195,7 +201,10 @@ async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Resu
 
 /// Has the user allowed this tool for the whole run? `prefix` is the "Allow <tool>? " start of its questions.
 async fn always_allowed(run_id: i64, prefix: &str) -> laravel::Result<bool> {
-    let all = InputRequest::query().filter(InputRequest::run_id.eq(run_id)).get().await?;
+    let all = InputRequest::query()
+        .filter(InputRequest::run_id.eq(run_id))
+        .get()
+        .await?;
     Ok(all
         .iter()
         .any(|i| i.answer.as_deref() == Some(ALLOW_ALWAYS) && i.question.starts_with(prefix)))
@@ -203,7 +212,10 @@ async fn always_allowed(run_id: i64, prefix: &str) -> laravel::Result<bool> {
 
 /// Permission requests of the run, other than `except`, that nobody answered yet.
 async fn open_permissions(run_id: i64, except: i64) -> laravel::Result<usize> {
-    let all = InputRequest::query().filter(InputRequest::run_id.eq(run_id)).get().await?;
+    let all = InputRequest::query()
+        .filter(InputRequest::run_id.eq(run_id))
+        .get()
+        .await?;
     Ok(all
         .iter()
         .filter(|i| i.kind == InputKind::Permission && i.answer.is_none() && i.id != except)

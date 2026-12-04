@@ -19,7 +19,11 @@ fn lines_keep_their_source_and_order() {
     let seen: Vec<_> = entries.iter().map(|e| (e.source.as_str(), e.text.as_str())).collect();
     assert_eq!(
         seen,
-        [("web", "listening"), ("agents", "run 3 started"), ("", "no source here")]
+        [
+            ("web", "listening"),
+            ("agents", "run 3 started"),
+            ("", "no source here")
+        ]
     );
     assert!(entries.iter().all(|e| e.level == "info"));
     assert!(entries[0].ts > 0);
@@ -90,7 +94,10 @@ fn request_entries_take_their_level_from_the_status() {
         ))
         .level
     };
-    assert_eq!((level(200), level(404), level(499), level(500)), ("debug".into(), "warn".into(), "debug".into(), "error".into()));
+    assert_eq!(
+        (level(200), level(404), level(499), level(500)),
+        ("debug".into(), "warn".into(), "debug".into(), "error".into())
+    );
     assert_eq!(Entry::from_line("[schedule] detect-stalls  35.0ms").level, "debug");
 }
 
@@ -105,12 +112,22 @@ async fn the_log_page_filters_by_level_source_and_text(app: Application) {
     let path = temp("page");
     // Only this test reads the default path.
     unsafe { std::env::set_var("JAR_LOG_FILE", &path) };
-    app.get("/logs").await.assert_inertia().component("Logs").has_count("lines", 0);
+    app.get("/logs")
+        .await
+        .assert_inertia()
+        .component("Logs")
+        .has_count("lines", 0);
 
     append(&path, "[web] GET     200  /  1.0ms");
     append(&path, "[agents] started");
-    append(&path, r#"[agents] {"level":"error","message":"Run failed","target":"app::agents","fields":{"run":3}}"#);
-    append(&path, r#"[schedule] {"level":"debug","message":"Polling Jira","target":"app::jira"}"#);
+    append(
+        &path,
+        r#"[agents] {"level":"error","message":"Run failed","target":"app::agents","fields":{"run":3}}"#,
+    );
+    append(
+        &path,
+        r#"[schedule] {"level":"debug","message":"Polling Jira","target":"app::jira"}"#,
+    );
 
     // The default level is info: the debug lines stay out.
     app.get("/logs")
@@ -121,9 +138,24 @@ async fn the_log_page_filters_by_level_source_and_text(app: Application) {
         .equals("counts.debug", 2)
         .equals("counts.error", 1)
         .has_count("sources", 3);
-    app.get("/logs?level=debug").await.assert_inertia().has_count("lines", 4);
-    app.get("/logs?level=error").await.assert_inertia().has_count("lines", 1);
-    app.get("/logs?level=debug&source=agents").await.assert_inertia().has_count("lines", 2);
-    app.get("/logs?level=debug&q=polling").await.assert_inertia().has_count("lines", 1);
-    app.get("/logs?level=bogus").await.assert_inertia().equals("filters.level", "info");
+    app.get("/logs?level=debug")
+        .await
+        .assert_inertia()
+        .has_count("lines", 4);
+    app.get("/logs?level=error")
+        .await
+        .assert_inertia()
+        .has_count("lines", 1);
+    app.get("/logs?level=debug&source=agents")
+        .await
+        .assert_inertia()
+        .has_count("lines", 2);
+    app.get("/logs?level=debug&q=polling")
+        .await
+        .assert_inertia()
+        .has_count("lines", 1);
+    app.get("/logs?level=bogus")
+        .await
+        .assert_inertia()
+        .equals("filters.level", "info");
 }

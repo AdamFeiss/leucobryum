@@ -68,7 +68,10 @@ async fn start(
     });
     // Children log as JSON so the Logs page gets levels and fields. `JAR_LOG_LEVEL` picks what they write.
     let level = std::env::var("JAR_LOG_LEVEL").unwrap_or_else(|_| "info,app=debug".to_string());
-    let env = vec![("LOG_FORMAT".to_string(), "json".to_string()), ("RUST_LOG".to_string(), level)];
+    let env = vec![
+        ("LOG_FORMAT".to_string(), "json".to_string()),
+        ("RUST_LOG".to_string(), level),
+    ];
     launcher::run_with_env(specs, Options::default(), sink, shutdown, env).await;
     Ok(())
 }

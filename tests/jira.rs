@@ -106,12 +106,16 @@ async fn a_second_sync_updates_but_keeps_the_inbox_state(app: Application) -> la
 async fn approving_a_ticket_queues_a_run(app: Application) -> laravel::Result<()> {
     let ticket = Ticket::factory().create().await?;
 
-    app.post(format!("/inbox/{}/approve", ticket.id))
-        .await
-        .assert_redirect();
+    let response = app.post(format!("/inbox/{}/approve", ticket.id)).await;
+    response.assert_redirect();
 
     let runs = AgentRun::query().get().await?;
     assert_eq!(runs.len(), 1);
+    // The user lands on the run, not back on the inbox.
+    assert_eq!(
+        response.header("location"),
+        Some(format!("/runs/{}", runs[0].id).as_str())
+    );
     assert_eq!(runs[0].ticket_id, Some(ticket.id));
     assert!(runs[0].prompt.contains(&ticket.jira_key));
     let ticket = Ticket::find_or_fail(ticket.id).await?;

@@ -76,7 +76,15 @@ pub async fn run_with_env(
     let env = Arc::new(env);
     let tasks: Vec<_> = specs
         .into_iter()
-        .map(|spec| tokio::spawn(supervise(spec, options.clone(), out.clone(), shutdown.clone(), env.clone())))
+        .map(|spec| {
+            tokio::spawn(supervise(
+                spec,
+                options.clone(),
+                out.clone(),
+                shutdown.clone(),
+                env.clone(),
+            ))
+        })
         .collect();
     for task in tasks {
         let _ = task.await;

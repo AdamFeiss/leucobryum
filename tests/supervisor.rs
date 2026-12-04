@@ -1,10 +1,10 @@
 mod common;
 
+use app::agents::supervisor::{ACCEPT_NO_CHANGES, NO_CHANGES_QUESTION};
 use app::agents::tick;
 use app::models::{
     AgentRun, DesiredState, InboxState, InputKind, InputRequest, RunEvent, RunState, RunTask, Setting, Ticket,
 };
-use app::agents::supervisor::{ACCEPT_NO_CHANGES, NO_CHANGES_QUESTION};
 use common::{agent_app, context, dir, jira_transitions, wait_for};
 use laravel::http::client;
 use laravel::model::{create, update};
@@ -67,12 +67,24 @@ async fn an_approved_run_is_triaged_worked_on_and_completed(app: Application) ->
     let run = wait_for(run.id, RunState::Completed).await;
 
     assert_eq!(run.triage.as_ref().unwrap()["repo"], "demo");
-    assert_eq!(run.branch.as_deref(), Some("feature/proj-7-fix-the-login-bug"));
-    assert!(
-        std::path::Path::new(run.worktree_path.as_ref().unwrap())
-            .join("README.md")
-            .exists()
+    assert_eq!(run.branch.as_deref(), Some("feature/PROJ-7_Fix_The_Login_Bug"));
+    // The worktree is gone and the branch, with the agent's commit, is a normal branch of the repository.
+    assert!(run.worktree_path.is_none());
+    assert!(!dir("completes").join("ws").join("proj-7").join("demo").exists());
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir("completes").join("repos").join("demo"))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    assert!(git(&["branch", "--list", "feature/PROJ-7_Fix_The_Login_Bug"]).contains("PROJ-7"));
+    assert_eq!(
+        git(&["rev-list", "--count", "origin/main..feature/PROJ-7_Fix_The_Login_Bug"]).trim(),
+        "1"
     );
+    assert!(git(&["worktree", "list"]).lines().count() == 1);
     assert_eq!((run.input_tokens, run.output_tokens), (100, 50));
     assert!((run.cost_usd - 0.25).abs() < 1e-9);
     assert!(run.session_id.is_some() && run.finished_at.is_some());
@@ -93,7 +105,7 @@ async fn an_approved_run_is_triaged_worked_on_and_completed(app: Application) ->
         .await?;
     assert_eq!(
         events.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
-        ["system.init", "assistant", "result.success"]
+        ["system.init", "assistant", "result.success", "runner.workspace"]
     );
 
     // Jira: moved to the start status, then to review. Implement tickets get no comment.
@@ -106,7 +118,10 @@ async fn an_approved_run_is_triaged_worked_on_and_completed(app: Application) ->
 
     // The style guides are in the system prompt, without their front matter. A missing guide is skipped.
     let args = std::fs::read_to_string(dir("completes").join("last-args.txt")).unwrap();
-    assert!(args.contains("UNIQUE-CAVEMAN-RULE") && args.contains("UNIQUE-WRITING-RULE"), "{args}");
+    assert!(
+        args.contains("UNIQUE-CAVEMAN-RULE") && args.contains("UNIQUE-WRITING-RULE"),
+        "{args}"
+    );
     assert!(!args.contains("name: caveman"));
     assert!(args.contains("Write everything in English"));
     Ok(())

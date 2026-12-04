@@ -241,9 +241,7 @@ async fn two_permission_prompts_at_once_leave_the_run_waiting_until_both_are_ans
 #[laravel::test(app = short_timeout)]
 async fn allow_always_covers_the_same_tool_for_the_rest_of_the_run(app: Application) -> laravel::Result<()> {
     let run = run_with_token().await?;
-    let mut earlier = InputRequest::factory()
-        .create()
-        .await?;
+    let mut earlier = InputRequest::factory().create().await?;
     update!(earlier {
         run_id: run.id,
         kind: InputKind::Permission,

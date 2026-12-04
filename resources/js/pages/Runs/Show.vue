@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { router } from "@inertiajs/vue3";
-import { Circle, CircleCheck, LoaderCircle } from "@lucide/vue";
+import { Circle, CircleCheck, Code, LoaderCircle } from "@lucide/vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Activity from "@/components/Activity.vue";
-import { CodeBlock, CodeBlockActions, CodeBlockCopyButton } from "@/components/ai-elements/code-block";
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockCopyButton,
+} from "@/components/ai-elements/code-block";
 import { MessageResponse } from "@/components/ai-elements/message";
 import AppLayout from "@/layouts/AppLayout.vue";
 import StateBadge from "@/components/StateBadge.vue";
@@ -103,7 +107,7 @@ const pausedWaiting = computed(
 <template>
   <main class="mx-auto max-w-screen-2xl space-y-4 p-6">
     <header class="flex flex-wrap items-center justify-between gap-3">
-      <div>
+      <div class="flex flex-col gap-2">
         <h1 class="text-xl font-semibold">
           <a
             v-if="ticket"
@@ -140,8 +144,23 @@ const pausedWaiting = computed(
           @click="post('retry')"
           >Retry</Button
         >
-        <Button v-if="run.branch && diff_stat" variant="outline" @click="post('push')"
-          >Push &amp; open MR</Button
+        <Button
+          v-if="run.branch"
+          variant="outline"
+          title="Checks the branch out and opens it in VS Code on this machine"
+          @click="post('editor')"
+          ><Code />Open in VS Code</Button
+        >
+        <Button v-if="run.existing?.mr?.web_url" variant="outline" as-child>
+          <a :href="run.existing.mr.web_url" target="_blank" rel="noopener"
+            >MR !{{ run.existing.mr.iid }}</a
+          >
+        </Button>
+        <Button
+          v-if="run.branch && diff_stat"
+          variant="outline"
+          @click="post('push')"
+          >{{ run.existing?.mr ? "Push update" : "Push & open MR" }}</Button
         >
         <Button v-if="canCancel" variant="destructive" @click="post('cancel')"
           >Cancel</Button
@@ -177,7 +196,7 @@ const pausedWaiting = computed(
         >
           <div class="min-w-0 space-y-1">
             <Badge variant="outline">{{ tool }}</Badge>
-<CodeBlock
+            <CodeBlock
               :code="detail"
               :language="tool === 'Bash' ? 'bash' : 'json'"
               class="max-h-56 max-w-full overflow-auto"
@@ -218,7 +237,10 @@ const pausedWaiting = computed(
           class="flex gap-2"
           @submit.prevent="free[input.id] && answer(input, free[input.id])"
         >
-          <Input v-model="free[input.id]" placeholder="Your answer, or more instructions for the agent" />
+          <Input
+            v-model="free[input.id]"
+            placeholder="Your answer, or more instructions for the agent"
+          />
           <Button type="submit">Send</Button>
         </form>
       </CardContent>
@@ -231,7 +253,11 @@ const pausedWaiting = computed(
           <CardContent class="space-y-3 text-sm">
             <MessageResponse :content="run.result.summary_md" />
             <template v-if="run.result.findings_md">
-              <h4 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">Findings</h4>
+              <h4
+                class="text-muted-foreground text-xs font-medium tracking-wide uppercase"
+              >
+                Findings
+              </h4>
               <MessageResponse :content="run.result.findings_md" />
             </template>
           </CardContent>
@@ -247,10 +273,23 @@ const pausedWaiting = computed(
               No tasks reported.
             </p>
             <ul class="space-y-1 text-sm">
-              <li v-for="task in tasks" :key="task.id" class="flex items-start gap-2">
-                <CircleCheck v-if="task.status === 'done'" class="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                <LoaderCircle v-else-if="task.status === 'in_progress'" class="mt-0.5 size-4 shrink-0 animate-spin" />
-                <Circle v-else class="text-muted-foreground mt-0.5 size-4 shrink-0" />
+              <li
+                v-for="task in tasks"
+                :key="task.id"
+                class="flex items-start gap-2"
+              >
+                <CircleCheck
+                  v-if="task.status === 'done'"
+                  class="mt-0.5 size-4 shrink-0 text-emerald-600"
+                />
+                <LoaderCircle
+                  v-else-if="task.status === 'in_progress'"
+                  class="mt-0.5 size-4 shrink-0 animate-spin"
+                />
+                <Circle
+                  v-else
+                  class="text-muted-foreground mt-0.5 size-4 shrink-0"
+                />
                 <span>{{ task.title }}</span>
               </li>
             </ul>
@@ -289,13 +328,17 @@ const pausedWaiting = computed(
             </p>
           </CardContent>
         </Card>
-        <Card v-if="diff_stat">
-          <CardHeader><CardTitle>Changes</CardTitle></CardHeader>
-          <CardContent>
-            <CodeBlock :code="diff_stat" language="diff" />
-          </CardContent>
-        </Card>
       </div>
     </div>
+    <Card v-if="diff_stat">
+      <CardHeader><CardTitle>Changes</CardTitle></CardHeader>
+      <CardContent>
+        <CodeBlock
+          :code="diff_stat"
+          language="diff"
+          class="max-h-[32rem] overflow-auto"
+        />
+      </CardContent>
+    </Card>
   </main>
 </template>

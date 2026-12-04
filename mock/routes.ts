@@ -102,7 +102,7 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         state.runs.push(data);
         return { redirect: `/runs/${id}` };
     }
-    if ((m = /^\/runs\/(\d+)\/(pause|resume|cancel|retry|push)$/.exec(path))) {
+    if ((m = /^\/runs\/(\d+)\/(pause|resume|cancel|retry|push|editor)$/.exec(path))) {
         const data = find(m[1]);
         if (!data) return { notFound: true };
         const r = data.run;
@@ -110,6 +110,7 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         if (m[2] === 'resume' && r.state === 'paused') Object.assign(r, { state: 'running', desired_state: 'run' });
         if (m[2] === 'cancel' && !TERMINAL.includes(r.state)) Object.assign(r, { state: 'cancelled', desired_state: 'cancel', finished_at: new Date().toISOString() });
         if (m[2] === 'retry' && r.state === 'failed') Object.assign(r, { state: 'approved', desired_state: 'run', error: null });
+        if (m[2] === 'editor') pushNote(data, 'workspace', `Opened /home/me/gitlab/invoicehub on \`${r.branch}\` in the editor.`);
         if (m[2] === 'push') pushNote(data, 'push', 'Pushed. MR: https://gitlab.example/mr/999');
         return { redirect: back };
     }

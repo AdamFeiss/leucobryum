@@ -19,7 +19,11 @@ fn script(mode: &str) -> String {
     } else {
         ""
     };
-    let fail = if mode.contains("fail") { "echo boom >&2; exit 1" } else { "" };
+    let fail = if mode.contains("fail") {
+        "echo boom >&2; exit 1"
+    } else {
+        ""
+    };
     format!(
         r##"#!/bin/bash
 cat > "$(dirname "$0")/last-prompt.txt"
@@ -127,7 +131,20 @@ esac
         guides.join("missing.md").display()
     );
 
+    // A fake editor that records what it was asked to open.
+    let editor = root.join("editor");
+    std::fs::write(
+        &editor,
+        "#!/bin/bash\necho \"$@\" > \"$(dirname \"$0\")/editor-args.txt\"\n",
+    )
+    .unwrap();
+    Command::new("chmod")
+        .args(["+x", editor.to_str().unwrap()])
+        .status()
+        .unwrap();
+
     app::testing::configure()
+        .with_env("JAR_EDITOR_BIN", editor.to_str().unwrap())
         .with_env("JAR_SKILL_FILES", &skill_files)
         .with_env("CLAUDE_BIN", bin.to_str().unwrap())
         .with_env("JAR_GLAB_BIN", glab.to_str().unwrap())

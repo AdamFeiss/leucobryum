@@ -38,6 +38,9 @@ pub struct Agents {
     pub server_port: Option<u16>,
     #[env("JAR_PERMISSION_TIMEOUT_SECS")]
     pub permission_timeout_secs: Option<u64>,
+    /// The editor "Open in editor" starts. Default `code` (VS Code).
+    #[env("JAR_EDITOR_BIN")]
+    pub editor_bin: Option<String>,
     /// Comma separated style guide files that go into every agent's system prompt.
     #[env("JAR_SKILL_FILES")]
     pub skill_files: Option<String>,
@@ -80,13 +83,21 @@ impl Agents {
     /// otherwise. An empty value turns them off.
     pub fn skills(&self) -> Vec<String> {
         match &self.skill_files {
-            Some(list) => list.split(',').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect(),
+            Some(list) => list
+                .split(',')
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(String::from)
+                .collect(),
             None => vec![
                 "~/.claude/plugins/marketplaces/caveman/plugins/caveman/skills/caveman/SKILL.md".into(),
                 "~/gitlab/personal-claude/skills/technical-writing-style/SKILL.md".into(),
                 "~/gitlab/personal-claude/skills/technical-writing-style/REFERENCE.md".into(),
             ],
         }
+    }
+    pub fn editor(&self) -> String {
+        self.editor_bin.clone().unwrap_or_else(|| "code".into())
     }
     pub fn permission_timeout(&self) -> u64 {
         self.permission_timeout_secs.unwrap_or(600)

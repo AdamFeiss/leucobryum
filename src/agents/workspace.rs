@@ -7,6 +7,7 @@ use crate::agents::triage::Triage;
 use crate::config::services::Agents;
 use crate::gitlab::{GitLab, Mr, best_mr, find_existing_branch, parse_remote};
 use crate::models::AgentRun;
+use laravel::model::update;
 
 pub struct Prepared {
     pub worktree: String,
@@ -55,28 +56,57 @@ async fn run(program: &str, args: &[&str], cwd: Option<&str>) -> laravel::Result
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// `PROJ-12` plus a summary becomes `proj-12-fix-the-login-bug`.
-pub fn slug(key: &str, summary: &str) -> String {
-    let words: String = summary
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join("-");
-    let words: String = words
-        .chars()
-        .take(40)
-        .collect::<String>()
-        .trim_end_matches('-')
-        .to_string();
-    let key = key.to_lowercase();
+/// Words that make a poor end of a branch name once the title is cut short.
+const FILLER: [&str; 22] = [
+    "a", "an", "the", "of", "to", "for", "in", "on", "with", "and", "or", "der", "die", "das", "und", "in", "im", "am",
+    "mit", "von", "zu", "bei",
+];
+
+/// German letters become ASCII, other non-ASCII letters are dropped.
+fn ascii_word(word: &str) -> String {
+    word.chars()
+        .flat_map(|c| match c {
+            'ä' => vec!['a', 'e'],
+            'ö' => vec!['o', 'e'],
+            'ü' => vec!['u', 'e'],
+            'Ä' => vec!['A', 'e'],
+            'Ö' => vec!['O', 'e'],
+            'Ü' => vec!['U', 'e'],
+            'ß' => vec!['s', 's'],
+            c if c.is_ascii_alphanumeric() => vec![c],
+            _ => vec![],
+        })
+        .collect()
+}
+
+/// `PROJ-12` and a title become `PROJ-12_Fix_Login_Bug`: the key, then at most five words and 40 letters, each
+/// capitalised, joined with `_`. This is the style of the branches the team already has.
+pub fn branch_name(key: &str, title: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    let mut length = 0;
+    for word in title.split(|c: char| !c.is_alphanumeric()).map(ascii_word) {
+        if word.is_empty() {
+            continue;
+        }
+        if words.len() == 5 || length + word.len() > 40 {
+            break;
+        }
+        length += word.len() + 1;
+        let mut chars = word.chars();
+        let first = chars.next().map(|c| c.to_ascii_uppercase()).unwrap_or_default();
+        words.push(format!("{first}{}", chars.as_str()));
+    }
+    // Do not end on "in", "der" and the like.
+    while words
+        .last()
+        .is_some_and(|w| FILLER.contains(&w.to_lowercase().as_str()))
+    {
+        words.pop();
+    }
     if words.is_empty() {
-        key
+        key.to_string()
     } else {
-        format!("{key}-{words}")
+        format!("{key}_{}", words.join("_"))
     }
 }
 
@@ -168,9 +198,12 @@ pub async fn prepare(agents: &Agents, key: &str, summary: &str, triage: &Triage)
         .map(|m| m.source_branch.clone())
         .or_else(|| find_existing_branch(&branches, key));
 
-    let branch = existing_branch
-        .clone()
-        .unwrap_or_else(|| format!("feature/{}", slug(key, summary)));
+    let branch = existing_branch.clone().unwrap_or_else(|| {
+        format!(
+            "feature/{}",
+            branch_name(key, triage.branch.as_deref().unwrap_or(summary))
+        )
+    });
     if !Path::new(&worktree).exists() {
         std::fs::create_dir_all(Path::new(&worktree).parent().unwrap()).map_err(|e| err(e.to_string()))?;
         if existing_branch.is_some() {
@@ -403,7 +436,41 @@ async fn clone_schema(source: &str, target: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Removes the sidecar container and its database. The worktree stays so the user can review the work.
+/// The repository directory of a run: where its branch lives once the worktree is gone.
+pub fn repo_dir(agents: &Agents, run: &AgentRun) -> Option<String> {
+    let repo = run.triage.as_ref()?["repo"].as_str()?;
+    Some(format!("{}/{repo}", agents.repos()))
+}
+
+/// Turns the run's branch back into a normal branch of the repository: removes the worktree, keeps the branch.
+/// Git refuses to remove a worktree with uncommitted changes. Then it stays and the run says so.
+pub async fn release_worktree(agents: &Agents, run: &mut AgentRun) {
+    let (Some(dir), Some(repo), Some(branch)) = (run.worktree_path.clone(), repo_dir(agents, run), run.branch.clone())
+    else {
+        return;
+    };
+    match self::run("git", &["worktree", "remove", &dir], Some(&repo)).await {
+        Ok(_) => {
+            tracing::info!(run = run.id, %branch, %repo, "Worktree removed; the branch is a normal branch again");
+            let _ = update!(run {
+                worktree_path: None::<String>
+            })
+            .await;
+            let _ = crate::agents::stream::note(
+                run,
+                "workspace",
+                &format!("Worktree removed. `{branch}` is a normal branch in {repo}: check it out there."),
+            )
+            .await;
+        }
+        Err(e) => {
+            tracing::warn!(run = run.id, error = %e, "Worktree kept");
+            let _ = crate::agents::stream::note(run, "workspace", &format!("Worktree kept at {dir}: {e}")).await;
+        }
+    }
+}
+
+/// Removes the sidecar container and its database. Failed and cancelled runs keep their worktree for review.
 pub async fn teardown(run_row: &AgentRun) {
     tracing::info!(
         run = run_row.id,
@@ -432,7 +499,7 @@ pub async fn teardown(run_row: &AgentRun) {
 }
 
 /// The ticket's merge request and its open discussions. Failures only cost context, so they are reported as text.
-async fn existing_mr(agents: &Agents, repo: &str, key: &str) -> (Option<Mr>, String) {
+pub async fn existing_mr(agents: &Agents, repo: &str, key: &str) -> (Option<Mr>, String) {
     let Ok(url) = run("git", &["remote", "get-url", "--push", "origin"], Some(repo)).await else {
         return (None, String::new());
     };

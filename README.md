@@ -74,5 +74,5 @@ The seed data (`mock/data.ts`) has a run in every state, including one with two 
 
 - No login yet. Bind to localhost only.
 - Agents run with your Claude Code settings and hooks. `JIRA_*` and `DATABASE_URL` are removed from their environment.
-- Teardown removes the sidecar container and its database. The worktree stays for review.
+- Teardown removes the sidecar container and its database. When a run completes, its worktree is removed too (git refuses if it has uncommitted changes, then it stays and the run says so), so the branch is a normal branch of the repository that you can check out there. Failed and cancelled runs keep their worktree for review. Push & open MR works from the repository after that. **Open in VS Code** checks the branch out in the repository (not if it has uncommitted changes) and starts `JAR_EDITOR_BIN` (default `code`) on this machine.
 - "Push & open MR" runs `git push -o merge_request.create` for the run's branch.

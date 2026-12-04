@@ -13,7 +13,9 @@ pub const DEFAULT_JQL: &str =
 pub async fn sync_tickets(config: &Jira) -> laravel::Result<usize> {
     let jql = jql().await?;
     tracing::debug!(%jql, "Polling Jira");
-    let issues = fetch_issues(config, &jql).await.inspect_err(|e| tracing::error!(error = %e, "Jira poll failed"))?;
+    let issues = fetch_issues(config, &jql)
+        .await
+        .inspect_err(|e| tracing::error!(error = %e, "Jira poll failed"))?;
     let fetched = issues.len();
     let new = upsert(issues).await?;
     tracing::info!(fetched, new, "Jira poll done");

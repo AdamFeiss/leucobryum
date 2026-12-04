@@ -226,7 +226,11 @@ async fn allow_all_answers_every_open_permission_of_the_run(app: Application) ->
         (other.id, InputKind::Permission),
     ] {
         let mut input = InputRequest::factory().create().await?;
-        update!(input { run_id: run_id, kind: kind }).await?;
+        update!(input {
+            run_id: run_id,
+            kind: kind
+        })
+        .await?;
     }
 
     app.post(format!("/runs/{}/permissions/answer", run.id))
@@ -250,4 +254,18 @@ async fn allow_all_answers_every_open_permission_of_the_run(app: Application) ->
         .await
         .assert_status(422);
     Ok(())
+}
+
+#[test]
+fn the_merge_request_address_is_found_in_gitlabs_push_output() {
+    use app::http::handlers::runs::mr_in_output;
+    let output = "remote: View merge request for feature/x:        \nremote:   https://gitlab.example.de/acme/apps/infohub/-/merge_requests/290        \nTo ssh://gitlab.example.de:2244/acme/apps/infohub.git";
+    assert_eq!(
+        mr_in_output(output),
+        Some((
+            290,
+            "https://gitlab.example.de/acme/apps/infohub/-/merge_requests/290".to_string()
+        ))
+    );
+    assert_eq!(mr_in_output("Everything up-to-date"), None);
 }

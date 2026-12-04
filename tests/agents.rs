@@ -1,7 +1,7 @@
 use app::agents::claude::{AgentArgs, agent_args};
 use app::agents::stream::{parse_line, todos};
 use app::agents::triage::{self, Kind};
-use app::agents::workspace::{container_name, env_value, ident, patch_env_template, sidecar_run_args, slug};
+use app::agents::workspace::{branch_name, container_name, env_value, ident, patch_env_template, sidecar_run_args};
 use app::jira::adf_to_text;
 use app::models::{AgentRun, TaskStatus};
 use laravel::testing::prelude::*;
@@ -42,10 +42,26 @@ fn todo_write_calls_become_tasks() {
 }
 
 #[test]
-fn slugs_are_short_and_branch_safe() {
-    assert_eq!(slug("PROJ-12", "Fix the Login-Bug!"), "proj-12-fix-the-login-bug");
-    assert_eq!(slug("PROJ-12", "???"), "proj-12");
-    assert!(slug("PROJ-12", &"word ".repeat(30)).len() <= 8 + 40);
+fn branch_names_are_short_english_and_branch_safe() {
+    assert_eq!(
+        branch_name("PROJ-12", "Fix the Login-Bug!"),
+        "PROJ-12_Fix_The_Login_Bug"
+    );
+    assert_eq!(branch_name("PROJ-12", "???"), "PROJ-12");
+    // At most five words, and never a dangling filler word at the end.
+    assert_eq!(
+        branch_name(
+            "AUGDEV-2285",
+            "Dokumentensuche -> Kurzbeschreibung in der Übersicht mit anzeigen"
+        ),
+        "AUGDEV-2285_Dokumentensuche_Kurzbeschreibung"
+    );
+    assert_eq!(
+        branch_name("A-1", "Show document description"),
+        "A-1_Show_Document_Description"
+    );
+    assert_eq!(branch_name("A-1", "Größe prüfen"), "A-1_Groesse_Pruefen");
+    assert!(branch_name("PROJ-12", &"word ".repeat(30)).len() <= 8 + 41);
     assert_eq!(
         container_name("AUGDEV-2275", "invoicehub"),
         "jar-augdev-2275-invoicehub"

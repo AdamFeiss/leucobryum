@@ -57,8 +57,9 @@ pub async fn sync(config: Section<Jira>) -> laravel::Result<Redirect> {
 
 /// Approving a ticket queues an agent run for it. The supervisor picks it up from there.
 pub async fn approve(mut ticket: Ticket) -> laravel::Result<Redirect> {
-    if ticket.inbox_state == InboxState::Pending {
-        create!(AgentRun {
+    // Go to the run, so the user sees what happens. A second click finds the run that already exists.
+    let run = if ticket.inbox_state == InboxState::Pending {
+        let run = create!(AgentRun {
             ticket_id: ticket.id,
             prompt: AgentRun::prompt_for(&ticket),
         })
@@ -67,8 +68,18 @@ pub async fn approve(mut ticket: Ticket) -> laravel::Result<Redirect> {
             inbox_state: InboxState::Approved
         })
         .await?;
-    }
-    Ok(Redirect::back())
+        Some(run)
+    } else {
+        AgentRun::query()
+            .filter(AgentRun::ticket_id.eq(ticket.id))
+            .order_by(AgentRun::id.desc())
+            .first()
+            .await?
+    };
+    Ok(match run {
+        Some(run) => Redirect::to(format!("/runs/{}", run.id)),
+        None => Redirect::back(),
+    })
 }
 
 pub async fn dismiss(mut ticket: Ticket) -> laravel::Result<Redirect> {

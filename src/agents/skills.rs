@@ -32,7 +32,10 @@ pub fn load(paths: &[String]) -> String {
                     .and_then(|p| p.file_name())
                     .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
                 tracing::debug!(%path, "Loaded style guide");
-                out.push_str(&format!("\n\n=== Style guide: {name} ===\n{}", strip_frontmatter(&text).trim()));
+                out.push_str(&format!(
+                    "\n\n=== Style guide: {name} ===\n{}",
+                    strip_frontmatter(&text).trim()
+                ));
             }
             Err(e) => tracing::warn!(%path, error = %e, "Style guide not found; agents run without it"),
         }

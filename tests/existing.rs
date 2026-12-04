@@ -140,6 +140,7 @@ fn triage() -> Triage {
         kind: Kind::Implement,
         app: None,
         plan: String::new(),
+        branch: Some("Fix the thing".into()),
     }
 }
 
@@ -163,7 +164,7 @@ async fn without_earlier_work_a_new_feature_branch_is_created(app: Application) 
 
     let prepared = workspace::prepare(&agents, "PROJ-3", "Fix the thing", &triage()).await?;
 
-    assert_eq!(prepared.branch, "feature/proj-3-fix-the-thing");
+    assert_eq!(prepared.branch, "feature/PROJ-3_Fix_The_Thing");
     assert!(prepared.existing.is_none(), "PROJ-30 is a different ticket");
     assert!(!std::path::Path::new(&prepared.worktree).join("other.txt").exists());
     Ok(())

@@ -127,7 +127,7 @@ pub async fn note(run: &AgentRun, kind: &str, text: &str) -> laravel::Result<()>
     match kind {
         "error" | "push_failed" => tracing::error!(run = run.id, kind, "{shown}"),
         "stderr" => tracing::warn!(run = run.id, kind, "{shown}"),
-        "result" | "progress" | "jira" | "push" => tracing::info!(run = run.id, kind, "{shown}"),
+        "result" | "progress" | "jira" | "push" | "workspace" => tracing::info!(run = run.id, kind, "{shown}"),
         _ => tracing::debug!(run = run.id, kind, "{shown}"),
     }
     append(run.id, format!("runner.{kind}"), serde_json::json!({ "text": text })).await
