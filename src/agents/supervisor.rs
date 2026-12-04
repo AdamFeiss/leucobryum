@@ -477,6 +477,20 @@ async fn first_prompt_context(ctx: &Context, run: &AgentRun, review: &str) -> St
     out
 }
 
+/// Statuses a ticket may have to pass through to reach the start or review status.
+async fn transition_via() -> Vec<String> {
+    Setting::string("jira.transition.via", DEFAULT_VIA)
+        .await
+        .unwrap_or_else(|_| DEFAULT_VIA.into())
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// The default path of the team's workflow: Entwurf, Ready for Development, In Arbeit, Review.
+pub const DEFAULT_VIA: &str = "Ready for Development,In Arbeit";
+
 async fn jira_start(ctx: &Context, run: &AgentRun) {
     let Some(ticket_id) = run.ticket_id else { return };
     let Ok(ticket) = Ticket::find_or_fail(ticket_id).await else {
@@ -503,7 +517,7 @@ async fn jira_start(ctx: &Context, run: &AgentRun) {
         .await;
         return;
     }
-    match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
+    match jira::transition_via(&ctx.jira, &ticket.jira_key, &target, &transition_via().await).await {
         Ok(true) => tracing::info!(ticket = %ticket.jira_key, from = status, to = %target, "Jira transition done"),
         Ok(false) => {
             let _ = stream::note(
@@ -563,7 +577,7 @@ async fn jira_finish(ctx: &Context, run: &AgentRun) {
         .await;
         return;
     }
-    match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
+    match jira::transition_via(&ctx.jira, &ticket.jira_key, &target, &transition_via().await).await {
         Ok(true) => tracing::info!(ticket = %ticket.jira_key, to = %target, "Jira transition done"),
         Ok(false) => {
             let _ = stream::note(

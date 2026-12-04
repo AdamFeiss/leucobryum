@@ -16,6 +16,7 @@ const props = defineProps<{
         transition_start: string;
         transition_review: string;
         skip_start_statuses: string;
+        transition_via: string;
         allowed_tools: string;
     };
 }>();
@@ -45,6 +46,13 @@ const form = useForm({ ...props.settings });
                         <div class="col-span-2 space-y-1.5">
                             <Label>Do not move a ticket to the start status when it is in one of these (comma separated)</Label>
                             <Input v-model="form.skip_start_statuses" placeholder="Review" />
+                        </div>
+                        <div class="col-span-2 space-y-1.5">
+                            <Label>Statuses a ticket may pass through to reach those (in order, comma separated)</Label>
+                            <Input v-model="form.transition_via" placeholder="Ready for Development,In Arbeit" />
+                            <p class="text-muted-foreground text-xs">
+                                A ticket in "Entwurf" cannot go to "In Arbeit" directly. It goes to "Ready for Development" first.
+                            </p>
                         </div>
                         <div class="space-y-1.5">
                             <Label>Max parallel agents</Label>

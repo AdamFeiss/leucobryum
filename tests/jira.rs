@@ -197,3 +197,44 @@ async fn the_inbox_filters_by_text_and_status(app: Application) -> laravel::Resu
         .has_count("tickets", 0);
     Ok(())
 }
+
+#[laravel::test(app = jira_app)]
+async fn a_ticket_goes_through_the_statuses_between_draft_and_in_progress(app: Application) -> laravel::Result<()> {
+    use app::jira::transition_via;
+    use serde_json::json;
+    // Entwurf offers only "Ready for Development". After that "In Arbeit" is offered.
+    // Each step asks for the transitions (GET) and then posts one (POST); both use the same URL.
+    let http = client::fake().with(
+        "*/transitions",
+        client::sequence()
+            .push(
+                json!({ "transitions": [{ "id": "11", "name": "Ready", "to": { "name": "Ready for Development" } }] }),
+            )
+            .push(json!({}))
+            .push(json!({ "transitions": [{ "id": "31", "name": "Start", "to": { "name": "In Arbeit" } }] }))
+            .push(json!({})),
+    );
+    let via = vec!["Ready for Development".to_string(), "In Arbeit".to_string()];
+
+    let moved = transition_via(&jira_config(&app), "PROJ-1", "In Arbeit", &via).await?;
+
+    assert!(moved);
+    http.assert_sent(|r| r.method() == "POST" && r.data()["transition"]["id"] == "11");
+    http.assert_sent(|r| r.method() == "POST" && r.data()["transition"]["id"] == "31");
+    Ok(())
+}
+
+#[laravel::test(app = jira_app)]
+async fn a_target_that_cannot_be_reached_is_reported_not_forced(app: Application) -> laravel::Result<()> {
+    use app::jira::transition_via;
+    use serde_json::json;
+    let http = client::fake().with(
+        "*/transitions",
+        json!({ "transitions": [{ "id": "3", "name": "Back", "to": { "name": "Entwurf" } }] }),
+    );
+    let via = vec!["Ready for Development".to_string()];
+
+    assert!(!transition_via(&jira_config(&app), "PROJ-1", "In Arbeit", &via).await?);
+    http.assert_not_sent(|r| r.method() == "POST");
+    Ok(())
+}

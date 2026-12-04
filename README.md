@@ -79,6 +79,10 @@ The seed data (`mock/data.ts`) has a run in every state, including one with two 
 
 `cargo run -- jira:sync` polls once. Tests: `cargo test`, `npm run types:check`.
 
+## Jira transitions
+
+Jira allows only the next step from a status (Entwurf goes to Ready for Development, not to In Arbeit). The runner walks through the statuses in the setting `jira.transition.via` (Settings page, default `Ready for Development,In Arbeit`) until the target status is offered. If no step fits, the runner posts nothing and reports it.
+
 ## Notes
 
 - No login yet. Bind to localhost only.

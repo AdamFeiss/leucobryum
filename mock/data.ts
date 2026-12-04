@@ -236,6 +236,7 @@ export function createState(): State {
             transition_start: 'In Arbeit',
             transition_review: 'Review',
             skip_start_statuses: 'Review',
+            transition_via: 'Ready for Development,In Arbeit',
             allowed_tools: 'Read,Grep,Glob,Edit,Write,Bash(git:*)',
         },
     };
