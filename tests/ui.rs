@@ -1,0 +1,173 @@
+use app::models::{AgentRun, DesiredState, RunState, Setting};
+use laravel::model::update;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn the_dashboard_lists_runs_newest_first(app: Application) -> laravel::Result<()> {
+    let older = AgentRun::factory().create().await?;
+    let newer = AgentRun::factory().create().await?;
+
+    app.get("/")
+        .await
+        .assert_inertia()
+        .component("Dashboard")
+        .has_count("runs", 2)
+        .equals("runs.0.id", newer.id)
+        .equals("runs.1.id", older.id)
+        .equals("pending", 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_run_page_shows_the_run_with_its_events_and_inputs(app: Application) -> laravel::Result<()> {
+    let run = AgentRun::factory().create().await?;
+
+    app.get(format!("/runs/{}", run.id))
+        .await
+        .assert_inertia()
+        .component("Runs/Show")
+        .equals("run.id", run.id)
+        .has_count("tasks", 0)
+        .has_count("events", 0)
+        .has_count("inputs", 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_free_form_run_with_a_repo_skips_triage(app: Application) -> laravel::Result<()> {
+    app.post("/runs")
+        .form([("prompt", "Add a README"), ("repo", "demo"), ("kind", "explore")])
+        .await
+        .assert_redirect();
+
+    let run = AgentRun::query().first().await?.unwrap();
+    assert_eq!(run.state, RunState::Approved);
+    assert_eq!(run.ticket_id, None);
+    assert_eq!(run.triage.unwrap()["repo"], "demo");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_free_form_run_without_a_repo_is_left_for_triage(app: Application) -> laravel::Result<()> {
+    app.post("/runs")
+        .form([("prompt", "Look into the slow dashboard"), ("repo", "")])
+        .await
+        .assert_redirect();
+
+    assert!(AgentRun::query().first().await?.unwrap().triage.is_none());
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_needs_a_prompt(app: Application) -> laravel::Result<()> {
+    app.post("/runs").form([("prompt", "")]).await.assert_redirect();
+
+    assert!(AgentRun::query().first().await?.is_none());
+    Ok(())
+}
+
+#[laravel::test]
+async fn pause_resume_and_cancel_only_set_the_desired_state(app: Application) -> laravel::Result<()> {
+    let run = AgentRun::factory().create().await?;
+    let desired = || async { AgentRun::find_or_fail(run.id).await.unwrap().desired_state };
+
+    app.post(format!("/runs/{}/pause", run.id)).await;
+    assert_eq!(desired().await, DesiredState::Pause);
+    app.post(format!("/runs/{}/resume", run.id)).await;
+    assert_eq!(desired().await, DesiredState::Run);
+    app.post(format!("/runs/{}/cancel", run.id)).await;
+    assert_eq!(desired().await, DesiredState::Cancel);
+    assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::Approved);
+    Ok(())
+}
+
+#[laravel::test]
+async fn retry_restarts_only_failed_runs(app: Application) -> laravel::Result<()> {
+    let mut failed = AgentRun::factory().create().await?;
+    update!(failed {
+        state: RunState::Failed,
+        error: Some("boom".to_string())
+    })
+    .await?;
+    let mut done = AgentRun::factory().create().await?;
+    update!(done {
+        state: RunState::Completed
+    })
+    .await?;
+
+    app.post(format!("/runs/{}/retry", failed.id)).await;
+    app.post(format!("/runs/{}/retry", done.id)).await;
+
+    let failed = AgentRun::find_or_fail(failed.id).await?;
+    assert_eq!((failed.state, failed.error), (RunState::Approved, None));
+    assert_eq!(AgentRun::find_or_fail(done.id).await?.state, RunState::Completed);
+    Ok(())
+}
+
+#[laravel::test]
+async fn answers_for_another_runs_question_are_rejected(app: Application) -> laravel::Result<()> {
+    use app::models::{InputKind, InputRequest};
+    use laravel::model::create;
+    let one = AgentRun::factory().create().await?;
+    let two = AgentRun::factory().create().await?;
+    let question = create!(InputRequest {
+        run_id: one.id,
+        kind: InputKind::Question,
+        question: "?".to_string()
+    })
+    .await?;
+
+    app.post(format!("/runs/{}/inputs/{}/answer", two.id, question.id))
+        .form([("answer", "x")])
+        .await
+        .assert_not_found();
+
+    assert!(InputRequest::find_or_fail(question.id).await?.answer.is_none());
+    Ok(())
+}
+
+#[laravel::test]
+async fn settings_round_trip(app: Application) -> laravel::Result<()> {
+    app.get("/settings")
+        .await
+        .assert_inertia()
+        .component("Settings")
+        .equals("settings.max_concurrent", 2);
+
+    app.post("/settings")
+        .form([
+            ("jql", "assignee = currentUser()"),
+            ("max_concurrent", "3"),
+            ("stall_minutes", "9"),
+            ("transition_start", "Doing"),
+            ("transition_review", "Done"),
+            ("allowed_tools", "Read"),
+        ])
+        .await
+        .assert_redirect();
+
+    assert_eq!(Setting::number("agents.max_concurrent", 0).await?, 3);
+    assert_eq!(Setting::string("jira.transition.start", "").await?, "Doing");
+    app.get("/settings")
+        .await
+        .assert_inertia()
+        .equals("settings.jql", "assignee = currentUser()");
+    Ok(())
+}
+
+#[laravel::test]
+async fn settings_reject_a_zero_concurrency_cap(app: Application) -> laravel::Result<()> {
+    app.post("/settings")
+        .form([
+            ("jql", "x"),
+            ("max_concurrent", "0"),
+            ("stall_minutes", "5"),
+            ("transition_start", "a"),
+            ("transition_review", "b"),
+            ("allowed_tools", "Read"),
+        ])
+        .await;
+
+    assert!(Setting::get("agents.max_concurrent").await?.is_none());
+    Ok(())
+}

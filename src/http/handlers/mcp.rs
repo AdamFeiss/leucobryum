@@ -1,0 +1,182 @@
+use std::time::Duration;
+
+use laravel::config::Section;
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::agents::stream;
+use crate::config::services::Agents;
+use crate::models::{AgentRun, InputKind, InputRequest, RunState, TaskStatus};
+
+/// Minimal MCP server over streamable HTTP (JSON responses only). One URL per run; the token is the credential.
+pub async fn handle(
+    Params(token): Params<String>,
+    agents: Section<Agents>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(run) = AgentRun::query().filter(AgentRun::mcp_token.eq(&token)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+    let body: Value = request.json()?;
+    let id = body["id"].clone();
+    if id.is_null() {
+        return Ok((StatusCode::ACCEPTED, "").into_response());
+    }
+
+    let result = match body["method"].as_str().unwrap_or_default() {
+        "initialize" => json!({
+            "protocolVersion": body["params"]["protocolVersion"].as_str().unwrap_or("2025-03-26"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "leucobryum", "version": "0.1.0" },
+        }),
+        "ping" => json!({}),
+        "tools/list" => json!({ "tools": tools() }),
+        "tools/call" => {
+            let name = body["params"]["name"].as_str().unwrap_or_default();
+            let args = &body["params"]["arguments"];
+            match call(&run, &agents, name, args).await {
+                Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
+                Err(e) => json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true }),
+            }
+        }
+        other => {
+            let error = json!({ "code": -32601, "message": format!("unknown method {other}") });
+            return Ok(Json(json!({ "jsonrpc": "2.0", "id": id, "error": error })).into_response());
+        }
+    };
+    Ok(Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response())
+}
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "report_progress",
+            "description": "Report short progress to the user. Optionally replace the task list.",
+            "inputSchema": { "type": "object", "properties": {
+                "summary": { "type": "string" },
+                "tasks": { "type": "array", "items": { "type": "object", "properties": {
+                    "title": { "type": "string" },
+                    "status": { "type": "string", "enum": ["pending", "in_progress", "done"] } }, "required": ["title"] } } },
+                "required": ["summary"] }
+        },
+        {
+            "name": "ask_user",
+            "description": "Ask the human a question when you are blocked. After calling this, end your turn immediately; you are resumed with the answer.",
+            "inputSchema": { "type": "object", "properties": {
+                "question": { "type": "string" }, "options": { "type": "array", "items": { "type": "string" } } },
+                "required": ["question"] }
+        },
+        {
+            "name": "submit_result",
+            "description": "Submit the final result when the ticket is done.",
+            "inputSchema": { "type": "object", "properties": {
+                "kind": { "type": "string", "enum": ["explore", "implement"] },
+                "summary_md": { "type": "string" },
+                "findings_md": { "type": "string", "description": "Findings to document in the ticket (explore tickets)" } },
+                "required": ["kind", "summary_md"] }
+        },
+        {
+            "name": "approve",
+            "description": "Permission prompt: asks the human whether a tool call may run.",
+            "inputSchema": { "type": "object", "properties": {
+                "tool_name": { "type": "string" }, "input": { "type": "object" }, "tool_use_id": { "type": "string" } },
+                "required": ["tool_name", "input"] }
+        }
+    ])
+}
+
+async fn call(run: &AgentRun, agents: &Agents, name: &str, args: &Value) -> laravel::Result<String> {
+    match name {
+        "report_progress" => {
+            if let Some(tasks) = args["tasks"].as_array() {
+                let items = tasks
+                    .iter()
+                    .filter_map(|t| {
+                        let status = match t["status"].as_str() {
+                            Some("done") => TaskStatus::Done,
+                            Some("in_progress") => TaskStatus::InProgress,
+                            _ => TaskStatus::Pending,
+                        };
+                        Some((t["title"].as_str()?.to_string(), status))
+                    })
+                    .collect();
+                stream::replace_tasks(run.id, items).await?;
+            }
+            stream::note(run, "progress", args["summary"].as_str().unwrap_or_default()).await?;
+            Ok("ok".into())
+        }
+        "ask_user" => {
+            let question = args["question"].as_str().unwrap_or_default().to_string();
+            let options = args.get("options").filter(|o| o.is_array()).cloned();
+            create!(InputRequest {
+                run_id: run.id,
+                kind: InputKind::Question,
+                question,
+                options
+            })
+            .await?;
+            Ok("Question recorded. End your turn now; you will be resumed with the answer.".into())
+        }
+        "submit_result" => {
+            let mut run = AgentRun::find_or_fail(run.id).await?;
+            update!(run {
+                result: Some(args.clone())
+            })
+            .await?;
+            stream::note(&run, "result", args["summary_md"].as_str().unwrap_or_default()).await?;
+            Ok("Result recorded. You may stop now.".into())
+        }
+        "approve" => approve(run, agents, args).await,
+        other => Err(laravel::Error::msg(format!("unknown tool {other}"))),
+    }
+}
+
+/// Permission prompt tool: blocks until the user answers in the UI or the timeout passes.
+async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Result<String> {
+    let tool = args["tool_name"].as_str().unwrap_or("tool");
+    let input = args["input"].clone();
+    let question = format!("Allow {tool}? {}", serde_json::to_string(&input).unwrap_or_default());
+    let options = Some(json!(["allow", "deny"]));
+    let request = create!(InputRequest {
+        run_id: run.id,
+        kind: InputKind::Permission,
+        question,
+        options
+    })
+    .await?;
+    set_state(run.id, RunState::Running, RunState::WaitingInput).await?;
+
+    let mut answer = None;
+    for _ in 0..agents.permission_timeout() {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let current = InputRequest::find_or_fail(request.id).await?;
+        if current.answer.is_some() {
+            answer = current.answer;
+            break;
+        }
+    }
+    set_state(run.id, RunState::WaitingInput, RunState::Running).await?;
+
+    let verdict = match answer.as_deref() {
+        Some("allow") => json!({ "behavior": "allow", "updatedInput": input }),
+        Some("deny") | None => {
+            let message = if answer.is_none() {
+                "The user did not answer in time."
+            } else {
+                "The user denied this tool call."
+            };
+            json!({ "behavior": "deny", "message": message })
+        }
+        Some(other) => json!({ "behavior": "deny", "message": format!("The user denied this tool call: {other}") }),
+    };
+    Ok(verdict.to_string())
+}
+
+async fn set_state(run_id: i64, from: RunState, to: RunState) -> laravel::Result<()> {
+    let mut run = AgentRun::find_or_fail(run_id).await?;
+    if run.state == from {
+        update!(run { state: to }).await?;
+    }
+    Ok(())
+}

@@ -24,6 +24,14 @@ impl RunState {
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
     }
+
+    /// States in which the supervisor has a live task driving the run.
+    pub fn is_active(self) -> bool {
+        matches!(
+            self,
+            Self::Triaging | Self::Preparing | Self::Running | Self::Finalizing
+        )
+    }
 }
 
 /// What the UI wants. The supervisor reconciles `state` towards it.
@@ -61,6 +69,9 @@ pub struct AgentRun {
     #[default]
     pub cost_usd: f64,
     pub error: Option<String>,
+    pub mcp_token: Option<String>,
+    pub result: Option<serde_json::Value>,
+    pub base_ref: Option<String>,
     pub started_at: Option<Timestamp>,
     pub last_event_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,
@@ -75,6 +86,14 @@ pub struct AgentRun {
     pub events: HasMany<RunEvent>,
     #[has_many(foreign_key = "run_id")]
     pub input_requests: HasMany<InputRequest>,
+}
+
+impl AgentRun {
+    /// The initial prompt for an agent working on `ticket`.
+    pub fn prompt_for(ticket: &Ticket) -> String {
+        let description = ticket.description.as_deref().unwrap_or("(no description)");
+        format!("Jira ticket {}: {}\n\n{}", ticket.jira_key, ticket.summary, description)
+    }
 }
 
 #[factory(AgentRun)]

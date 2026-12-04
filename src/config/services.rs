@@ -5,3 +5,60 @@ pub struct Sentry {
     #[env("SENTRY_DSN")]
     pub dsn: Option<String>,
 }
+
+/// Jira Cloud credentials. Optional so the app boots without them; the poller reports a clear error instead.
+#[derive(Debug, Clone, Section)]
+pub struct Jira {
+    #[env("JIRA_BASE_URL")]
+    pub base_url: Option<String>,
+    #[env("JIRA_EMAIL")]
+    pub email: Option<String>,
+    #[env("JIRA_API_TOKEN")]
+    pub api_token: Option<String>,
+}
+
+/// Where agents run and how the runner is reached. Every field has a default.
+#[derive(Debug, Clone, Section)]
+pub struct Agents {
+    #[env("CLAUDE_BIN")]
+    pub claude_bin: Option<String>,
+    #[env("JAR_WORKSPACE_ROOT")]
+    pub workspace_root: Option<String>,
+    #[env("JAR_REPOS_ROOT")]
+    pub repos_root: Option<String>,
+    #[env("JAR_PYMIDDLEWARE_DIR")]
+    pub pymiddleware_dir: Option<String>,
+    #[env("JAR_PUBLIC_URL")]
+    pub public_url: Option<String>,
+    #[env("JAR_PERMISSION_TIMEOUT_SECS")]
+    pub permission_timeout_secs: Option<u64>,
+}
+
+fn home(rest: &str) -> String {
+    format!("{}/{rest}", std::env::var("HOME").unwrap_or_else(|_| ".".into()))
+}
+
+impl Agents {
+    pub fn claude(&self) -> String {
+        self.claude_bin.clone().unwrap_or_else(|| "claude".into())
+    }
+    pub fn workspace(&self) -> String {
+        self.workspace_root.clone().unwrap_or_else(|| home("jar-workspaces"))
+    }
+    pub fn repos(&self) -> String {
+        self.repos_root.clone().unwrap_or_else(|| home("gitlab"))
+    }
+    pub fn pymiddleware(&self) -> String {
+        self.pymiddleware_dir
+            .clone()
+            .unwrap_or_else(|| home("gitlab/pymiddleware"))
+    }
+    pub fn public(&self) -> String {
+        self.public_url
+            .clone()
+            .unwrap_or_else(|| "http://localhost:8000".into())
+    }
+    pub fn permission_timeout(&self) -> u64 {
+        self.permission_timeout_secs.unwrap_or(600)
+    }
+}

@@ -1,0 +1,258 @@
+mod common;
+
+use app::agents::tick;
+use app::models::{
+    AgentRun, DesiredState, InboxState, InputKind, InputRequest, RunEvent, RunState, RunTask, Setting, Ticket,
+};
+use common::{agent_app, context, dir, jira_transitions, wait_for};
+use laravel::http::client;
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+use serde_json::json;
+
+fn completes_app() -> Application {
+    agent_app("completes", "ok")
+}
+fn ask_app() -> Application {
+    agent_app("ask", "ok")
+}
+fn pause_app() -> Application {
+    agent_app("pause", "slow")
+}
+fn cancel_app() -> Application {
+    agent_app("cancel", "slow")
+}
+fn fail_app() -> Application {
+    agent_app("fail", "fail")
+}
+fn cap_app() -> Application {
+    agent_app("cap", "slow")
+}
+fn explore_app() -> Application {
+    agent_app("explore", "ok")
+}
+fn stall_app() -> Application {
+    agent_app("stall", "ok")
+}
+fn idle_cancel_app() -> Application {
+    agent_app("idle-cancel", "ok")
+}
+
+async fn approved_run(key: &str) -> laravel::Result<AgentRun> {
+    let ticket = Ticket::factory().create().await?;
+    let mut ticket = Ticket::find_or_fail(ticket.id).await?;
+    update!(ticket {
+        jira_key: key.to_string(),
+        summary: "Fix the login bug".to_string(),
+        inbox_state: InboxState::Approved
+    })
+    .await?;
+    create!(AgentRun {
+        ticket_id: ticket.id,
+        prompt: AgentRun::prompt_for(&ticket)
+    })
+    .await
+}
+
+#[laravel::test(app = completes_app)]
+async fn an_approved_run_is_triaged_worked_on_and_completed(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-7").await?;
+
+    tick(&context(&app)).await?;
+    let run = wait_for(run.id, RunState::Completed).await;
+
+    assert_eq!(run.triage.as_ref().unwrap()["repo"], "demo");
+    assert_eq!(run.branch.as_deref(), Some("feature/proj-7-fix-the-login-bug"));
+    assert!(
+        std::path::Path::new(run.worktree_path.as_ref().unwrap())
+            .join("README.md")
+            .exists()
+    );
+    assert_eq!((run.input_tokens, run.output_tokens), (100, 50));
+    assert!((run.cost_usd - 0.25).abs() < 1e-9);
+    assert!(run.session_id.is_some() && run.finished_at.is_some());
+
+    let tasks = RunTask::query()
+        .filter(RunTask::run_id.eq(run.id))
+        .order_by(RunTask::position)
+        .get()
+        .await?;
+    assert_eq!(
+        tasks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(),
+        ["Write code", "Run tests"]
+    );
+    let events = RunEvent::query()
+        .filter(RunEvent::run_id.eq(run.id))
+        .order_by(RunEvent::seq)
+        .get()
+        .await?;
+    assert_eq!(
+        events.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+        ["system.init", "assistant", "result.success"]
+    );
+
+    // Jira: moved to the start status, then to review. Implement tickets get no comment.
+    http.assert_sent(|r| r.url().ends_with("/PROJ-7/transitions") && r.data()["transition"]["id"] == "31");
+    http.assert_sent(|r| r.url().ends_with("/PROJ-7/transitions") && r.data()["transition"]["id"] == "41");
+    http.assert_not_sent(|r| r.url().ends_with("/comment"));
+
+    let prompt = std::fs::read_to_string(dir("completes").join("last-prompt.txt")).unwrap();
+    assert!(prompt.contains("PROJ-7"));
+    Ok(())
+}
+
+#[laravel::test(app = ask_app)]
+async fn a_run_with_an_open_question_waits_and_resumes_with_the_answer(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-8").await?;
+    // The agent called `ask_user` during its turn.
+    create!(InputRequest {
+        run_id: run.id,
+        kind: InputKind::Question,
+        question: "Which database?".to_string()
+    })
+    .await?;
+
+    let ctx = context(&app);
+    tick(&ctx).await?;
+    let waiting = wait_for(run.id, RunState::WaitingInput).await;
+    assert!(waiting.finished_at.is_none());
+
+    // Not resumed until the user answers.
+    tick(&ctx).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::WaitingInput);
+
+    let question = InputRequest::query().first().await?.unwrap();
+    app.post(format!("/runs/{}/inputs/{}/answer", run.id, question.id))
+        .form([("answer", "Postgres")])
+        .await
+        .assert_redirect();
+    tick(&ctx).await?;
+    wait_for(run.id, RunState::Completed).await;
+
+    let prompt = std::fs::read_to_string(dir("ask").join("last-prompt.txt")).unwrap();
+    assert!(prompt.contains("Which database?") && prompt.contains("Postgres"));
+    Ok(())
+}
+
+#[laravel::test(app = pause_app)]
+async fn pause_stops_the_agent_and_resume_continues_the_session(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-9").await?;
+    let ctx = context(&app);
+    tick(&ctx).await?;
+    let running = wait_for(run.id, RunState::Running).await;
+    let session = running.session_id.clone();
+
+    app.post(format!("/runs/{}/pause", run.id)).await.assert_redirect();
+    let paused = wait_for(run.id, RunState::Paused).await;
+    assert_eq!(paused.session_id, session);
+
+    app.post(format!("/runs/{}/resume", run.id)).await.assert_redirect();
+    tick(&ctx).await?;
+    wait_for(run.id, RunState::Completed).await;
+    Ok(())
+}
+
+#[laravel::test(app = cancel_app)]
+async fn cancel_stops_the_agent(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-10").await?;
+    tick(&context(&app)).await?;
+    wait_for(run.id, RunState::Running).await;
+
+    app.post(format!("/runs/{}/cancel", run.id)).await.assert_redirect();
+
+    let run = wait_for(run.id, RunState::Cancelled).await;
+    assert!(run.finished_at.is_some());
+    Ok(())
+}
+
+#[laravel::test(app = fail_app)]
+async fn a_failing_agent_marks_the_run_failed_with_its_stderr(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-11").await?;
+
+    tick(&context(&app)).await?;
+    let run = wait_for(run.id, RunState::Failed).await;
+
+    assert!(run.error.unwrap().contains("boom"));
+    Ok(())
+}
+
+#[laravel::test(app = cap_app)]
+async fn only_as_many_runs_start_as_the_concurrency_cap_allows(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    Setting::put("agents.max_concurrent", json!(1)).await?;
+    let first = approved_run("PROJ-12").await?;
+    let second = approved_run("PROJ-13").await?;
+
+    tick(&context(&app)).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    assert_ne!(AgentRun::find_or_fail(first.id).await?.state, RunState::Approved);
+    assert_eq!(AgentRun::find_or_fail(second.id).await?.state, RunState::Approved);
+
+    app.post(format!("/runs/{}/cancel", first.id)).await;
+    wait_for(first.id, RunState::Cancelled).await;
+    Ok(())
+}
+
+#[laravel::test(app = idle_cancel_app)]
+async fn cancelling_an_approved_run_never_starts_it(app: Application) -> laravel::Result<()> {
+    let mut run = approved_run("PROJ-14").await?;
+    update!(run {
+        desired_state: DesiredState::Cancel
+    })
+    .await?;
+
+    tick(&context(&app)).await?;
+
+    assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::Cancelled);
+    Ok(())
+}
+
+#[laravel::test(app = explore_app)]
+async fn an_explore_run_documents_its_findings_in_jira(app: Application) -> laravel::Result<()> {
+    let http = client::fake()
+        .with("*/transitions", jira_transitions())
+        .with("*/comment", json!({ "id": "1" }));
+    let mut run = approved_run("PROJ-15").await?;
+    let triage = Some(json!({ "repo": "demo", "kind": "explore", "app": null, "plan": "look" }));
+    let result =
+        Some(json!({ "kind": "explore", "summary_md": "short", "findings_md": "The cache is never cleared." }));
+    update!(run { triage, result }).await?;
+
+    tick(&context(&app)).await?;
+    wait_for(run.id, RunState::Completed).await;
+
+    http.assert_sent(|r| {
+        r.url().ends_with("/PROJ-15/comment") && r.body().windows(26).any(|w| w == b"The cache is never cleared")
+    });
+    http.assert_sent(|r| r.url().ends_with("/PROJ-15/transitions") && r.data()["transition"]["id"] == "41");
+    Ok(())
+}
+
+#[laravel::test(app = stall_app)]
+async fn a_silent_running_run_is_flagged_as_stalled(_app: Application) -> laravel::Result<()> {
+    let quiet = AgentRun::factory().create().await?;
+    let fresh = AgentRun::factory().create().await?;
+    for (id, minutes) in [(quiet.id, 10), (fresh.id, 1)] {
+        let mut run = AgentRun::find_or_fail(id).await?;
+        let last_event_at = Some(laravel::now().minus(minutes.minutes()));
+        update!(run {
+            state: RunState::Running,
+            last_event_at
+        })
+        .await?;
+    }
+
+    let flagged = app::agents::supervisor::detect_stalls(5).await?;
+
+    assert_eq!(flagged, 1);
+    assert!(AgentRun::find_or_fail(quiet.id).await?.stalled);
+    assert!(!AgentRun::find_or_fail(fresh.id).await?.stalled);
+    Ok(())
+}

@@ -1,0 +1,533 @@
+use std::collections::HashSet;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use laravel::model::update;
+use laravel::prelude::*;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+
+use crate::agents::claude::{self, AgentArgs, DEFAULT_ALLOWED_TOOLS};
+use crate::agents::{Kind, stream, triage, workspace};
+use crate::config::services::{Agents, Jira};
+use crate::jira;
+use crate::models::{AgentRun, DesiredState, InputKind, InputRequest, RunState, Setting, Ticket};
+
+#[derive(Clone)]
+pub struct Context {
+    pub agents: Agents,
+    pub jira: Jira,
+    /// Ids of runs that have a live task in this supervisor.
+    driven: Arc<Mutex<HashSet<i64>>>,
+}
+
+impl Context {
+    pub fn new(agents: Agents, jira: Jira) -> Self {
+        Self {
+            agents,
+            jira,
+            driven: Default::default(),
+        }
+    }
+
+    fn claim(&self, id: i64) -> bool {
+        self.driven.lock().unwrap().insert(id)
+    }
+
+    fn release(&self, id: i64) {
+        self.driven.lock().unwrap().remove(&id);
+    }
+
+    fn driven_count(&self) -> usize {
+        self.driven.lock().unwrap().len()
+    }
+
+    pub fn is_driven(&self, id: i64) -> bool {
+        self.driven.lock().unwrap().contains(&id)
+    }
+}
+
+/// Runs left in an active state by a previous supervisor have no process any more. Park them as paused.
+pub async fn recover_orphans(ctx: &Context) -> laravel::Result<()> {
+    for state in [
+        RunState::Triaging,
+        RunState::Preparing,
+        RunState::Running,
+        RunState::Finalizing,
+    ] {
+        for mut run in AgentRun::query().filter(AgentRun::state.eq(state)).get().await? {
+            if !ctx.is_driven(run.id) {
+                update!(run {
+                    state: RunState::Paused,
+                    error: Some("Supervisor restarted. Resume to continue.".to_string())
+                })
+                .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One reconcile pass: start approved runs (up to the cap), resume paused runs the user wants running,
+/// and resume runs whose questions are all answered.
+pub async fn tick(ctx: &Context) -> laravel::Result<()> {
+    let cap = Setting::number("agents.max_concurrent", 2).await? as usize;
+
+    let mut candidates = AgentRun::query()
+        .filter(AgentRun::state.eq(RunState::Approved))
+        .order_by(AgentRun::id)
+        .get()
+        .await?;
+    candidates.extend(
+        AgentRun::query()
+            .filter(AgentRun::state.eq(RunState::Paused) & AgentRun::desired_state.eq(DesiredState::Run))
+            .order_by(AgentRun::id)
+            .get()
+            .await?,
+    );
+    for run in AgentRun::query()
+        .filter(AgentRun::state.eq(RunState::WaitingInput))
+        .order_by(AgentRun::id)
+        .get()
+        .await?
+    {
+        if !ctx.is_driven(run.id) && questions_answered(run.id).await? {
+            candidates.push(run);
+        }
+    }
+
+    for run in candidates {
+        if run.desired_state == DesiredState::Cancel {
+            cancel_idle(run).await?;
+            continue;
+        }
+        if ctx.driven_count() >= cap {
+            break;
+        }
+        if !ctx.claim(run.id) {
+            continue;
+        }
+        let ctx = ctx.clone();
+        laravel::task::spawn(async move {
+            let id = run.id;
+            if let Err(e) = drive(&ctx, run).await {
+                fail(id, &e.to_string()).await;
+            }
+            ctx.release(id);
+        });
+    }
+    Ok(())
+}
+
+async fn questions_answered(run_id: i64) -> laravel::Result<bool> {
+    let questions = InputRequest::query()
+        .filter(InputRequest::run_id.eq(run_id) & InputRequest::kind.eq(InputKind::Question))
+        .get()
+        .await?;
+    Ok(!questions.is_empty() && questions.iter().all(|q| q.answer.is_some()))
+}
+
+async fn cancel_idle(mut run: AgentRun) -> laravel::Result<()> {
+    workspace::teardown(&run).await;
+    update!(run {
+        state: RunState::Cancelled,
+        finished_at: Some(laravel::now())
+    })
+    .await?;
+    Ok(())
+}
+
+async fn fail(run_id: i64, message: &str) {
+    if let Ok(mut run) = AgentRun::find_or_fail(run_id).await {
+        let _ = stream::note(&run, "error", message).await;
+        let _ = update!(run {
+            state: RunState::Failed,
+            error: Some(message.to_string()),
+            finished_at: Some(laravel::now())
+        })
+        .await;
+        workspace::teardown(&run).await;
+    }
+}
+
+enum Exit {
+    Finished(bool),
+    Paused,
+    Cancelled,
+}
+
+async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
+    let resuming = run.session_id.is_some() && matches!(run.state, RunState::Paused | RunState::WaitingInput);
+
+    if !resuming {
+        let ticket = match run.ticket_id {
+            Some(id) => Some(Ticket::find_or_fail(id).await?),
+            None => None,
+        };
+        let key = ticket
+            .as_ref()
+            .map_or_else(|| format!("run-{}", run.id), |t| t.jira_key.clone());
+        let summary = ticket.as_ref().map_or_else(
+            || run.prompt.lines().next().unwrap_or("").to_string(),
+            |t| t.summary.clone(),
+        );
+
+        if run.triage.is_none() {
+            update!(run {
+                state: RunState::Triaging,
+                error: None::<String>
+            })
+            .await?;
+            let found = triage::run(&ctx.agents, &run.prompt)
+                .await
+                .map_err(laravel::Error::msg)?;
+            let value = serde_json::to_value(&found).map_err(|e| laravel::Error::msg(e.to_string()))?;
+            update!(run { triage: Some(value) }).await?;
+        }
+        let found: triage::Triage = serde_json::from_value(run.triage.clone().unwrap_or_default())
+            .map_err(|e| laravel::Error::msg(e.to_string()))?;
+
+        update!(run {
+            state: RunState::Preparing,
+            error: None::<String>
+        })
+        .await?;
+        let prepared = workspace::prepare(&ctx.agents, &key, &summary, &found).await?;
+        let token = run
+            .mcp_token
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+        update!(run {
+            worktree_path: Some(prepared.worktree.clone()),
+            branch: Some(prepared.branch.clone()),
+            base_ref: Some(prepared.base_ref.clone()),
+            container_name: prepared.container.clone(),
+            db_name: prepared.db.clone(),
+            mcp_token: Some(token),
+        })
+        .await?;
+        jira_start(ctx, &run).await;
+        let system = system_prompt(&found, &prepared.instructions);
+        let prompt = run.prompt.clone();
+        return finish(ctx, run, &system, &prompt, false).await;
+    }
+
+    let found: triage::Triage = serde_json::from_value(run.triage.clone().unwrap_or_default())
+        .map_err(|e| laravel::Error::msg(e.to_string()))?;
+    let system = system_prompt(&found, "");
+    let prompt = resume_prompt(run.id).await?;
+    finish(ctx, run, &system, &prompt, true).await
+}
+
+async fn finish(ctx: &Context, mut run: AgentRun, system: &str, prompt: &str, resume: bool) -> laravel::Result<()> {
+    match run_agent(ctx, &mut run, system, prompt, resume).await? {
+        Exit::Cancelled => {
+            workspace::teardown(&run).await;
+            update!(run {
+                state: RunState::Cancelled,
+                finished_at: Some(laravel::now())
+            })
+            .await?;
+        }
+        Exit::Paused => {
+            update!(run {
+                state: RunState::Paused
+            })
+            .await?;
+        }
+        Exit::Finished(false) => {
+            let error = last_error(run.id).await?;
+            return Err(laravel::Error::msg(error));
+        }
+        Exit::Finished(true) => {
+            let open = InputRequest::query()
+                .filter(
+                    InputRequest::run_id.eq(run.id)
+                        & InputRequest::kind.eq(InputKind::Question)
+                        & InputRequest::answer.is_null(),
+                )
+                .count()
+                .await?;
+            if open > 0 {
+                update!(run {
+                    state: RunState::WaitingInput
+                })
+                .await?;
+            } else {
+                complete(ctx, &mut run).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn complete(ctx: &Context, run: &mut AgentRun) -> laravel::Result<()> {
+    update!(run {
+        state: RunState::Finalizing
+    })
+    .await?;
+    jira_finish(ctx, run).await;
+    workspace::teardown(run).await;
+    update!(run {
+        state: RunState::Completed,
+        finished_at: Some(laravel::now())
+    })
+    .await?;
+    Ok(())
+}
+
+async fn last_error(run_id: i64) -> laravel::Result<String> {
+    let events = crate::models::RunEvent::query()
+        .filter(crate::models::RunEvent::run_id.eq(run_id))
+        .order_by(crate::models::RunEvent::seq.desc())
+        .limit(20)
+        .get()
+        .await?;
+    Ok(events
+        .iter()
+        .find_map(|e| {
+            let text = e.payload["text"].as_str().or_else(|| e.payload["result"].as_str())?;
+            (e.kind == "runner.stderr" || e.payload["is_error"] == true).then(|| text.to_string())
+        })
+        .unwrap_or_else(|| "agent process failed".to_string()))
+}
+
+fn system_prompt(triage: &triage::Triage, environment: &str) -> String {
+    let goal = match triage.kind {
+        Kind::Explore => {
+            "This ticket asks you to investigate. Document your findings in `findings_md` when you submit the result."
+        }
+        Kind::Implement => "This ticket asks you to change code. Implement it, run the relevant tests and commit.",
+    };
+    format!(
+        "You are an automated agent run by leucobryum. {goal}\n\
+         Use the `runner` MCP tools: `report_progress` for short status updates, `ask_user` when you are blocked and \
+         need a human decision (then end your turn immediately), `submit_result` when you are done.\n\
+         Plan from triage: {}\n{environment}",
+        triage.plan
+    )
+}
+
+async fn resume_prompt(run_id: i64) -> laravel::Result<String> {
+    let answered = InputRequest::query()
+        .filter(InputRequest::run_id.eq(run_id) & InputRequest::kind.eq(InputKind::Question))
+        .order_by(InputRequest::id)
+        .get()
+        .await?;
+    let answers: Vec<String> = answered
+        .iter()
+        .filter_map(|q| Some(format!("Q: {}\nA: {}", q.question, q.answer.as_ref()?)))
+        .collect();
+    Ok(if answers.is_empty() {
+        "Continue where you left off.".to_string()
+    } else {
+        format!("The user answered your questions:\n\n{}", answers.join("\n\n"))
+    })
+}
+
+async fn jira_start(ctx: &Context, run: &AgentRun) {
+    let Some(ticket_id) = run.ticket_id else { return };
+    let Ok(ticket) = Ticket::find_or_fail(ticket_id).await else {
+        return;
+    };
+    let target = Setting::string("jira.transition.start", "In Arbeit")
+        .await
+        .unwrap_or_else(|_| "In Arbeit".into());
+    match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = stream::note(
+                run,
+                "jira",
+                &format!("No transition to '{target}' available for {}", ticket.jira_key),
+            )
+            .await;
+        }
+        Err(e) => {
+            let _ = stream::note(run, "jira", &format!("Transition to '{target}' failed: {e}")).await;
+        }
+    }
+}
+
+async fn jira_finish(ctx: &Context, run: &AgentRun) {
+    let Some(ticket_id) = run.ticket_id else { return };
+    let Ok(ticket) = Ticket::find_or_fail(ticket_id).await else {
+        return;
+    };
+    let target = Setting::string("jira.transition.review", "Review")
+        .await
+        .unwrap_or_else(|_| "Review".into());
+    let triage_kind = run
+        .triage
+        .as_ref()
+        .and_then(|t| t["kind"].as_str())
+        .unwrap_or("implement");
+    if triage_kind == "explore" {
+        let result = run.result.clone().unwrap_or_default();
+        let text = result["findings_md"]
+            .as_str()
+            .or_else(|| result["summary_md"].as_str())
+            .unwrap_or_default();
+        if !text.is_empty()
+            && let Err(e) = jira::comment(&ctx.jira, &ticket.jira_key, text).await
+        {
+            let _ = stream::note(run, "jira", &format!("Comment failed: {e}")).await;
+        }
+    }
+    match jira::transition(&ctx.jira, &ticket.jira_key, &target).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let _ = stream::note(
+                run,
+                "jira",
+                &format!("No transition to '{target}' available for {}", ticket.jira_key),
+            )
+            .await;
+        }
+        Err(e) => {
+            let _ = stream::note(run, "jira", &format!("Transition to '{target}' failed: {e}")).await;
+        }
+    }
+}
+
+async fn signal_term(pid: u32) {
+    // The agent leads its own process group, so this also reaches the tools it started.
+    let _ = Command::new("kill")
+        .args(["-TERM", "--", &format!("-{pid}")])
+        .status()
+        .await;
+}
+
+async fn run_agent(
+    ctx: &Context,
+    run: &mut AgentRun,
+    system: &str,
+    prompt: &str,
+    resume: bool,
+) -> laravel::Result<Exit> {
+    let session_id = run
+        .session_id
+        .clone()
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let token = run.mcp_token.clone().unwrap_or_default();
+    let mcp_url = format!("{}/api/mcp/runs/{token}", ctx.agents.public().trim_end_matches('/'));
+    let allowed = Setting::string("agents.allowed_tools", DEFAULT_ALLOWED_TOOLS).await?;
+    let args = claude::agent_args(&AgentArgs {
+        run,
+        session_id: &session_id,
+        resume,
+        mcp_url: &mcp_url,
+        allowed_tools: &allowed,
+        system_prompt: system,
+    });
+
+    let cwd = run
+        .worktree_path
+        .clone()
+        .ok_or_else(|| laravel::Error::msg("run has no worktree"))?;
+    let mut child = Command::new(ctx.agents.claude())
+        .args(&args)
+        .current_dir(&cwd)
+        .process_group(0)
+        .env_remove("JIRA_API_TOKEN")
+        .env_remove("JIRA_EMAIL")
+        .env_remove("DATABASE_URL")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| laravel::Error::msg(format!("cannot start {}: {e}", ctx.agents.claude())))?;
+
+    let pid = child.id();
+    let session = Some(session_id);
+    update!(run {
+        state: RunState::Running,
+        pid: pid.map(|p| p as i32),
+        session_id: session,
+        started_at: Some(run.started_at.unwrap_or_else(|| laravel::now().into())),
+        last_event_at: Some(laravel::now()),
+        stalled: false,
+    })
+    .await?;
+
+    let mut stdin = child.stdin.take().ok_or_else(|| laravel::Error::msg("no stdin"))?;
+    stdin
+        .write_all(prompt.as_bytes())
+        .await
+        .map_err(|e| laravel::Error::msg(e.to_string()))?;
+    drop(stdin);
+
+    let mut stderr = child.stderr.take().ok_or_else(|| laravel::Error::msg("no stderr"))?;
+    let stderr_task = laravel::task::spawn(async move {
+        let mut buf = String::new();
+        let _ = (&mut stderr).take(16 * 1024).read_to_string(&mut buf).await;
+        buf
+    });
+
+    let mut lines = BufReader::new(child.stdout.take().ok_or_else(|| laravel::Error::msg("no stdout"))?).lines();
+    let mut ticker = tokio::time::interval(Duration::from_millis(500));
+    let mut wanted = DesiredState::Run;
+
+    loop {
+        tokio::select! {
+            line = lines.next_line() => match line {
+                Ok(Some(line)) => {
+                    if let Some(event) = stream::parse_line(&line) {
+                        stream::record(run, event).await?;
+                    }
+                }
+                _ => break,
+            },
+            _ = ticker.tick() => {
+                let current = AgentRun::find_or_fail(run.id).await?;
+                if current.desired_state != DesiredState::Run {
+                    wanted = current.desired_state;
+                    if let Some(pid) = pid { signal_term(pid).await; }
+                    break;
+                }
+                run.result = current.result;
+            }
+        }
+    }
+
+    let status = match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+        Ok(status) => status.ok(),
+        Err(_) => {
+            let _ = child.kill().await;
+            child.wait().await.ok()
+        }
+    };
+    // A stray grandchild may still hold the pipe open; do not wait for it.
+    let stderr_text = tokio::time::timeout(Duration::from_secs(1), stderr_task)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    if !stderr_text.trim().is_empty() {
+        stream::note(run, "stderr", stderr_text.trim()).await?;
+    }
+    *run = AgentRun::find_or_fail(run.id).await?;
+
+    Ok(match wanted {
+        DesiredState::Cancel => Exit::Cancelled,
+        DesiredState::Pause => Exit::Paused,
+        DesiredState::Run => Exit::Finished(status.is_some_and(|s| s.success())),
+    })
+}
+
+/// Marks runs that are `running` but silent for too long.
+pub async fn detect_stalls(minutes: u64) -> laravel::Result<usize> {
+    let cutoff = laravel::now().minus((minutes as i64).minutes());
+    let silent = AgentRun::query()
+        .filter(
+            AgentRun::state.eq(RunState::Running) & AgentRun::stalled.eq(false) & AgentRun::last_event_at.lt(cutoff),
+        )
+        .get()
+        .await?;
+    let count = silent.len();
+    for mut run in silent {
+        update!(run { stalled: true }).await?;
+    }
+    Ok(count)
+}
