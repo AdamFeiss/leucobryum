@@ -9,6 +9,7 @@ pub mod jira;
 pub mod launcher;
 pub mod listeners;
 pub mod models;
+pub mod monitor;
 pub mod routes;
 pub mod runtime_log;
 #[path = "../database/seeders/mod.rs"]

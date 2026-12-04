@@ -31,6 +31,7 @@ export interface Run {
     result: { summary_md?: string; findings_md?: string } | null;
     existing: {
         branch: string | null;
+        pushed_at?: string;
         mr: { iid: number; title: string; state: string; web_url: string; source_branch: string } | null;
     } | null;
 }

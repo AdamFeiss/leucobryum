@@ -164,7 +164,7 @@ export function createState(): State {
         { run: run(3, t(2), { state: 'running', stalled: true, last_event_at: minutes(12) }), tasks: [], events: events(COMMON_EVENTS.slice(0, 4), 300), inputs: [], diff_stat: null },
         { run: run(4, t(3), { state: 'paused', desired_state: 'pause' }), tasks: [], events: events(COMMON_EVENTS.slice(0, 5), 400), inputs: [], diff_stat: null },
         {
-            run: run(5, t(4), { state: 'failed', error: 'claude exited with status 1: Credit balance is too low', finished_at: minutes(5) }),
+            run: run(5, t(4), { existing: { branch: 'feature/AUGDEV-2299_Pushed', pushed_at: minutes(20), mr: null }, state: 'failed', error: 'claude exited with status 1: Credit balance is too low', finished_at: minutes(5) }),
             tasks: [],
             events: events(COMMON_EVENTS.slice(0, 4), 500),
             inputs: [],
@@ -176,6 +176,7 @@ export function createState(): State {
                 cost_usd: 0.28,
                 finished_at: minutes(60),
                 triage: { repo: 'infohub', kind: 'explore', app: null, plan: 'Find out why search is slow.' },
+                existing: { branch: 'feature/AUGDEV-2295_Search', pushed_at: minutes(30), mr: { iid: 281, title: 'Search index', state: 'merged', web_url: 'https://gitlab.example/mr/281', source_branch: 'feature/AUGDEV-2295_Search' } },
                 result: { summary_md: 'Search is slow because of a missing index.', findings_md: '## Findings\n- Missing index on documents.title' },
             }),
             tasks: [{ id: 6, title: 'Profile the query', status: 'done' }],

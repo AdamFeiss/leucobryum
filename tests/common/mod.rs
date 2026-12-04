@@ -97,6 +97,7 @@ pub fn agent_app(name: &str, mode: &str) -> Application {
 dir="$(dirname "$0")"
 case "$4" in
   *discussions*) cat "$dir/discussions.json" 2>/dev/null || echo '[]' ;;
+  *merge_requests/[0-9]*) cat "$dir/mr.json" 2>/dev/null || echo '{}' ;;
   *merge_requests*) cat "$dir/merge_requests.json" 2>/dev/null || echo '[]' ;;
   *) echo '[]' ;;
 esac

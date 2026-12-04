@@ -195,9 +195,11 @@ async fn record_mr(agents: &Agents, mut run: AgentRun, push_output: &str) -> lar
             }
         }
     };
-    let Some(mr) = mr else { return Ok(()) };
     let mut existing = run.existing.clone().unwrap_or_else(|| json!({ "branch": run.branch }));
-    existing["mr"] = mr;
+    existing["pushed_at"] = json!(laravel::now().to_string());
+    if let Some(mr) = mr {
+        existing["mr"] = mr;
+    }
     update!(run {
         existing: Some(existing)
     })

@@ -39,6 +39,10 @@ export function mockInertia(): Plugin {
                 const method = req.method ?? 'GET';
                 if (method === 'GET') {
                     const reply = get(url.pathname, url.searchParams);
+                    if (reply.json !== undefined) {
+                        res.setHeader('Content-Type', 'application/json');
+                        return res.end(JSON.stringify(reply.json));
+                    }
                     if (reply.notFound) {
                         res.statusCode = 404;
                         return res.end('Not found');

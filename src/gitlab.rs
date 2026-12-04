@@ -56,21 +56,24 @@ fn is_relevant(mr: &Value, key: &str) -> bool {
     by_branch || by_link
 }
 
+/// One merge request object of the GitLab API.
+pub fn parse_mr(mr: &Value) -> Option<Mr> {
+    Some(Mr {
+        iid: mr["iid"].as_i64()?,
+        title: mr["title"].as_str()?.to_string(),
+        state: mr["state"].as_str()?.to_string(),
+        source_branch: mr["source_branch"].as_str()?.to_string(),
+        target_branch: mr["target_branch"].as_str().unwrap_or_default().to_string(),
+        web_url: mr["web_url"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
 pub fn parse_mrs(list: &Value, key: &str) -> Vec<Mr> {
     list.as_array()
         .into_iter()
         .flatten()
         .filter(|mr| is_relevant(mr, key))
-        .filter_map(|mr| {
-            Some(Mr {
-                iid: mr["iid"].as_i64()?,
-                title: mr["title"].as_str()?.to_string(),
-                state: mr["state"].as_str()?.to_string(),
-                source_branch: mr["source_branch"].as_str()?.to_string(),
-                target_branch: mr["target_branch"].as_str().unwrap_or_default().to_string(),
-                web_url: mr["web_url"].as_str().unwrap_or_default().to_string(),
-            })
-        })
+        .filter_map(parse_mr)
         .collect()
 }
 
@@ -146,6 +149,15 @@ impl GitLab {
             )
             .await?;
         Ok(parse_mrs(&list, key))
+    }
+
+    /// One merge request by its number.
+    pub async fn mr(&self, host: &str, project: &str, iid: i64) -> laravel::Result<Mr> {
+        let project = project.replace('/', "%2F");
+        let mr = self
+            .api(host, &format!("projects/{project}/merge_requests/{iid}"))
+            .await?;
+        parse_mr(&mr).ok_or_else(|| laravel::Error::msg(format!("merge request {iid} has an unexpected shape")))
     }
 
     pub async fn discussions(&self, host: &str, project: &str, iid: i64) -> laravel::Result<String> {

@@ -11,6 +11,7 @@ export interface Reply {
     redirect?: string;
     errors?: Record<string, string>;
     notFound?: boolean;
+    json?: unknown;
 }
 
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
@@ -32,7 +33,38 @@ const FILTERS: Record<string, (r: RunData['run']) => boolean> = {
 
 const find = (id: string) => state.runs.find((r) => String(r.run.id) === id);
 
+const history = { cpu: 30, mem: 52, cores: Array.from({ length: 8 }, () => 20 + Math.random() * 40) };
+const wiggle = (value: number, step: number) => Math.min(99, Math.max(2, value + (Math.random() - 0.5) * step));
+
+function monitor() {
+    history.cpu = wiggle(history.cpu, 25);
+    history.mem = wiggle(history.mem, 3);
+    history.cores = history.cores.map((c) => wiggle(c, 40));
+    const proc = (pid: number, name: string, kind: string, run_id: number | null, cpu: number, mem_mb: number) => ({
+        pid, name, cmd: name, kind, run_id, cpu: +(cpu * Math.random()).toFixed(1), mem_mb, threads: 8,
+    });
+    return {
+        cpu: history.cpu,
+        cores: history.cores,
+        memory: { total_mb: 32768, used_mb: Math.round((history.mem / 100) * 32768), swap_total_mb: 8192, swap_used_mb: 1024 },
+        load: [1.2, 0.9, 0.7],
+        uptime_seconds: 3 * 86400 + 4 * 3600,
+        processes: [
+            proc(1201, 'agents', 'runner', null, 3, 48),
+            proc(1202, 'schedule', 'runner', null, 1, 41),
+            proc(1203, 'web', 'runner', null, 4, 62),
+            proc(51234, 'claude', 'agent', 1, 40, 412),
+            proc(51301, 'php', 'agent', 1, 25, 96),
+            proc(51877, 'claude', 'agent', 2, 35, 380),
+            proc(2210, 'code', 'system', null, 30, 910),
+            proc(1980, 'firefox', 'system', null, 28, 1630),
+            proc(3011, 'postgres', 'system', null, 6, 210),
+        ].sort((a, b) => (a.kind === 'system' ? 1 : 0) - (b.kind === 'system' ? 1 : 0) || b.cpu - a.cpu),
+    };
+}
+
 export function get(path: string, query: URLSearchParams): Reply {
+    if (path === '/api/monitor') return { json: monitor() };
     if (path === '/') {
         const q = clean(query.get('q'));
         const stateFilter = query.get('state') && FILTERS[query.get('state')!] ? query.get('state')! : null;

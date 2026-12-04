@@ -123,7 +123,7 @@ const pausedWaiting = computed(
           }}</span>
         </h1>
         <p class="text-muted-foreground text-sm">
-          <StateBadge :state="run.state" :stalled="run.stalled" />
+          <StateBadge :state="run.state" :stalled="run.stalled" :existing="run.existing" />
           ${{ run.cost_usd.toFixed(2) }} ·
           {{ run.input_tokens + run.output_tokens }} tokens
           <span v-if="pausedWaiting">

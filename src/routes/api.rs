@@ -1,10 +1,12 @@
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::mcp;
+use crate::http::handlers::{mcp, monitor};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+
+    route.get("/monitor", monitor::show);
 
     route.post("/mcp/runs/{token}", mcp::handle);
 

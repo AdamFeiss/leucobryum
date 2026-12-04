@@ -40,6 +40,15 @@ name and restarts a part that crashes. The combined output also goes to `storage
 leave a part out. Once the web server answers, it opens the UI in your default browser (`--no-browser` to skip).
 The UI listens on `127.0.0.1:8000`; change it with `SERVER_PORT` and `APP_URL` in `.env`. You can also run the parts yourself: `cargo run`, `cargo run -- schedule:work`, `cargo run -- agents:supervise`.
 
+## Dashboard monitor
+
+The runs page has a btop-like monitor on the right: CPU history and per-core meters, memory and swap, and a process list. The
+process list shows the runner's own parts (`web`, `schedule`, `agents`), each active agent with the processes it started (linked
+to its run) and the busiest other processes. It reads `/proc`, so it works on Linux only, and polls `GET /api/monitor` every 2 seconds.
+
+Run cards show the push and merge request state next to the run state (`pushed`, `MR !290 open`, `merged`, `closed`). The
+scheduler asks GitLab about open merge requests every five minutes.
+
 ## Style guides for agents
 
 Every agent gets the caveman skill and the technical writing skill in its system prompt, read from these files by default:

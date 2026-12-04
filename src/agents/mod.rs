@@ -1,4 +1,5 @@
 pub mod claude;
+pub mod merge_requests;
 pub mod skills;
 pub mod stream;
 pub mod supervisor;

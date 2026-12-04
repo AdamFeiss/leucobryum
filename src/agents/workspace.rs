@@ -499,6 +499,13 @@ pub async fn teardown(run_row: &AgentRun) {
 }
 
 /// The ticket's merge request and its open discussions. Failures only cost context, so they are reported as text.
+/// The push URL of the repository's `origin`.
+pub async fn remote_of(repo: &str) -> Option<String> {
+    run("git", &["remote", "get-url", "--push", "origin"], Some(repo))
+        .await
+        .ok()
+}
+
 pub async fn existing_mr(agents: &Agents, repo: &str, key: &str) -> (Option<Mr>, String) {
     let Ok(url) = run("git", &["remote", "get-url", "--push", "origin"], Some(repo)).await else {
         return (None, String::new());
