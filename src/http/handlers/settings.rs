@@ -16,6 +16,7 @@ pub async fn show() -> laravel::Result<Page> {
         "transition_review": Setting::string("jira.transition.review", "Review").await?,
         "skip_start_statuses": Setting::string("jira.skip_start_statuses", "Review").await?,
         "transition_via": Setting::string("jira.transition.via", DEFAULT_VIA).await?,
+        "yolo": Setting::bool("agents.yolo", false).await?,
         "allowed_tools": Setting::string("agents.allowed_tools", DEFAULT_ALLOWED_TOOLS).await?,
     });
     Ok(inertia::render("Settings", props! { settings }))
@@ -38,6 +39,7 @@ pub struct UpdateSettings {
     transition_via: Option<String>,
     #[validate(required)]
     allowed_tools: String,
+    yolo: Option<bool>,
 }
 
 pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redirect> {
@@ -57,5 +59,6 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
     )
     .await?;
     Setting::put("agents.allowed_tools", json!(form.allowed_tools)).await?;
+    Setting::put("agents.yolo", json!(form.yolo.unwrap_or(false))).await?;
     Ok(Redirect::back())
 }

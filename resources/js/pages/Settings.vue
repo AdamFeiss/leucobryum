@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,6 +19,7 @@ const props = defineProps<{
         skip_start_statuses: string;
         transition_via: string;
         allowed_tools: string;
+        yolo: boolean;
     };
 }>();
 
@@ -66,6 +68,16 @@ const form = useForm({ ...props.settings });
                     <div class="space-y-1.5">
                         <Label>Tools agents may use without asking (comma separated)</Label>
                         <Textarea v-model="form.allowed_tools" rows="4" class="font-mono text-xs" />
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <Checkbox id="yolo" v-model="form.yolo" class="mt-0.5" />
+                        <div class="space-y-1">
+                            <Label for="yolo">YOLO mode</Label>
+                            <p class="text-muted-foreground text-xs">
+                                Agents run every tool without asking, including any shell command. The list above is ignored. Applies
+                                to runs that start or resume after saving.
+                            </p>
+                        </div>
                     </div>
                     <p v-for="(message, field) in form.errors" :key="field" class="text-destructive text-sm">{{ message }}</p>
                     <Button type="submit" variant="default" :disabled="form.processing">Save</Button>

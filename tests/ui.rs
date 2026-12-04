@@ -142,11 +142,13 @@ async fn settings_round_trip(app: Application) -> laravel::Result<()> {
             ("transition_start", "Doing"),
             ("transition_review", "Done"),
             ("allowed_tools", "Read"),
+            ("yolo", "true"),
         ])
         .await
         .assert_redirect();
 
     assert_eq!(Setting::number("agents.max_concurrent", 0).await?, 3);
+    assert!(Setting::bool("agents.yolo", false).await?);
     assert_eq!(Setting::string("jira.transition.start", "").await?, "Doing");
     app.get("/settings")
         .await

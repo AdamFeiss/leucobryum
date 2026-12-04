@@ -73,6 +73,7 @@ pub struct AgentRun {
     pub result: Option<serde_json::Value>,
     pub base_ref: Option<String>,
     pub existing: Option<serde_json::Value>,
+    pub extra_ticket_ids: Option<serde_json::Value>,
     pub started_at: Option<Timestamp>,
     pub last_event_at: Option<Timestamp>,
     pub finished_at: Option<Timestamp>,
@@ -94,6 +95,28 @@ impl AgentRun {
     pub fn prompt_for(ticket: &Ticket) -> String {
         let description = ticket.description.as_deref().unwrap_or("(no description)");
         format!("Jira ticket {}: {}\n\n{}", ticket.jira_key, ticket.summary, description)
+    }
+
+    /// The initial prompt for one agent working on several tickets that belong together.
+    pub fn prompt_for_all(tickets: &[Ticket]) -> String {
+        let keys: Vec<&str> = tickets.iter().map(|t| t.jira_key.as_str()).collect();
+        let body: Vec<String> = tickets.iter().map(Self::prompt_for).collect();
+        format!(
+            "Work on these {} Jira tickets together, in one branch: {}.\n\n{}",
+            tickets.len(),
+            keys.join(", "),
+            body.join("\n\n---\n\n")
+        )
+    }
+
+    /// Every ticket the run works on, the first one first.
+    pub async fn tickets(&self) -> laravel::Result<Vec<Ticket>> {
+        let extra: Vec<i64> =
+            serde_json::from_value(self.extra_ticket_ids.clone().unwrap_or_default()).unwrap_or_default();
+        let ids: Vec<i64> = self.ticket_id.into_iter().chain(extra).collect();
+        let mut found = Ticket::query().filter(Ticket::id.is_in(ids.clone())).get().await?;
+        found.sort_by_key(|t| ids.iter().position(|id| *id == t.id));
+        Ok(found)
     }
 }
 

@@ -27,7 +27,7 @@ export interface State {
     tickets: Inbox[];
     runs: RunData[];
     logs: LogLine[];
-    settings: Record<string, string | number>;
+    settings: Record<string, string | number | boolean>;
 }
 
 const minutes = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
@@ -238,6 +238,7 @@ export function createState(): State {
             skip_start_statuses: 'Review',
             transition_via: 'Ready for Development,In Arbeit',
             allowed_tools: 'Read,Grep,Glob,Edit,Write,Bash(git:*)',
+            yolo: false,
         },
     };
 }

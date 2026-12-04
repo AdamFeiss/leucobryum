@@ -238,3 +238,82 @@ async fn a_target_that_cannot_be_reached_is_reported_not_forced(app: Application
     http.assert_not_sent(|r| r.method() == "POST");
     Ok(())
 }
+
+#[laravel::test]
+async fn selected_tickets_are_dismissed_together(app: Application) -> laravel::Result<()> {
+    let [a, b, kept] = [
+        Ticket::factory().create().await?,
+        Ticket::factory().create().await?,
+        Ticket::factory().create().await?,
+    ];
+
+    app.post("/inbox/dismiss")
+        .json(serde_json::json!({ "ids": [a.id, b.id] }))
+        .await
+        .assert_redirect();
+
+    assert_eq!(Ticket::find_or_fail(a.id).await?.inbox_state, InboxState::Dismissed);
+    assert_eq!(Ticket::find_or_fail(b.id).await?.inbox_state, InboxState::Dismissed);
+    assert_eq!(Ticket::find_or_fail(kept.id).await?.inbox_state, InboxState::Pending);
+    Ok(())
+}
+
+#[laravel::test]
+async fn selected_tickets_start_one_run_each(app: Application) -> laravel::Result<()> {
+    let a = Ticket::factory().create().await?;
+    let b = Ticket::factory().create().await?;
+
+    app.post("/inbox/start")
+        .json(serde_json::json!({ "ids": [a.id, b.id], "combined": false }))
+        .await
+        .assert_redirect();
+
+    let runs = AgentRun::query().order_by(AgentRun::id).get().await?;
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].ticket_id, Some(a.id));
+    assert_eq!(runs[1].ticket_id, Some(b.id));
+    assert!(runs.iter().all(|r| r.extra_ticket_ids.is_none()));
+    assert_eq!(Ticket::find_or_fail(b.id).await?.inbox_state, InboxState::Approved);
+    Ok(())
+}
+
+#[laravel::test]
+async fn selected_tickets_start_one_combined_run(app: Application) -> laravel::Result<()> {
+    let a = Ticket::factory().create().await?;
+    let b = Ticket::factory().create().await?;
+
+    let response = app
+        .post("/inbox/start")
+        .json(serde_json::json!({ "ids": [a.id, b.id], "combined": true }))
+        .await;
+
+    let runs = AgentRun::query().get().await?;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(
+        response.header("location"),
+        Some(format!("/runs/{}", runs[0].id).as_str())
+    );
+    assert_eq!(runs[0].ticket_id, Some(a.id));
+    assert_eq!(runs[0].extra_ticket_ids, Some(serde_json::json!([b.id])));
+    assert!(runs[0].prompt.contains(&a.jira_key) && runs[0].prompt.contains(&b.jira_key));
+    assert_eq!(runs[0].tickets().await?.len(), 2);
+    assert_eq!(Ticket::find_or_fail(b.id).await?.inbox_state, InboxState::Approved);
+    Ok(())
+}
+
+#[laravel::test]
+async fn starting_selected_tickets_skips_those_no_longer_pending(app: Application) -> laravel::Result<()> {
+    let a = Ticket::factory().create().await?;
+    app.post(format!("/inbox/{}/approve", a.id)).await;
+    let b = Ticket::factory().create().await?;
+
+    app.post("/inbox/start")
+        .json(serde_json::json!({ "ids": [a.id, b.id], "combined": true }))
+        .await;
+
+    // `a` already has its run; `b` alone is not "combined".
+    let runs = AgentRun::query().get().await?;
+    assert_eq!(runs.len(), 2);
+    assert!(runs.iter().all(|r| r.extra_ticket_ids.is_none()));
+    Ok(())
+}

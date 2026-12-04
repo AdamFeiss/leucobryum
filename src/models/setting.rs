@@ -28,6 +28,10 @@ impl Setting {
         Ok(Self::get(key).await?.and_then(|v| v.as_u64()).unwrap_or(default))
     }
 
+    pub async fn bool(key: &str, default: bool) -> laravel::Result<bool> {
+        Ok(Self::get(key).await?.and_then(|v| v.as_bool()).unwrap_or(default))
+    }
+
     pub async fn put(key: &str, value: Value) -> laravel::Result<()> {
         match Self::query().filter(Self::key.eq(key)).first().await? {
             Some(mut setting) => {

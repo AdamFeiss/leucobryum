@@ -457,16 +457,18 @@ async fn live_status(ctx: &Context, ticket: &Ticket) -> String {
 /// Jira status and comments plus review threads of an existing merge request, for the agent's first prompt.
 async fn first_prompt_context(ctx: &Context, run: &AgentRun, review: &str) -> String {
     let mut out = String::new();
-    if let Some(ticket) = match run.ticket_id {
-        Some(id) => Ticket::find(id).await.ok().flatten(),
-        None => None,
-    } {
-        out.push_str(&format!("Jira status: {}\n", live_status(ctx, &ticket).await));
+    for ticket in run.tickets().await.unwrap_or_default() {
+        out.push_str(&format!(
+            "{} Jira status: {}\n",
+            ticket.jira_key,
+            live_status(ctx, &ticket).await
+        ));
         if let Ok(comments) = jira::comments(&ctx.jira, &ticket.jira_key, 15).await
             && !comments.is_empty()
         {
             out.push_str(&format!(
-                "\nJira comments, oldest first:\n{}",
+                "\n{} Jira comments, oldest first:\n{}\n",
+                ticket.jira_key,
                 jira::format_comments(&comments)
             ));
         }
@@ -492,14 +494,16 @@ async fn transition_via() -> Vec<String> {
 pub const DEFAULT_VIA: &str = "Ready for Development,In Arbeit";
 
 async fn jira_start(ctx: &Context, run: &AgentRun) {
-    let Some(ticket_id) = run.ticket_id else { return };
-    let Ok(ticket) = Ticket::find_or_fail(ticket_id).await else {
-        return;
-    };
+    for ticket in run.tickets().await.unwrap_or_default() {
+        jira_start_ticket(ctx, run, &ticket).await;
+    }
+}
+
+async fn jira_start_ticket(ctx: &Context, run: &AgentRun, ticket: &Ticket) {
     let target = Setting::string("jira.transition.start", "In Arbeit")
         .await
         .unwrap_or_else(|_| "In Arbeit".into());
-    let status = live_status(ctx, &ticket).await;
+    let status = live_status(ctx, ticket).await;
     if status.eq_ignore_ascii_case(&target) {
         tracing::debug!(ticket = %ticket.jira_key, status, "Ticket already in the start status");
         return;
@@ -534,10 +538,12 @@ async fn jira_start(ctx: &Context, run: &AgentRun) {
 }
 
 async fn jira_finish(ctx: &Context, run: &AgentRun) {
-    let Some(ticket_id) = run.ticket_id else { return };
-    let Ok(ticket) = Ticket::find_or_fail(ticket_id).await else {
-        return;
-    };
+    for ticket in run.tickets().await.unwrap_or_default() {
+        jira_finish_ticket(ctx, run, &ticket).await;
+    }
+}
+
+async fn jira_finish_ticket(ctx: &Context, run: &AgentRun, ticket: &Ticket) {
     let target = Setting::string("jira.transition.review", "Review")
         .await
         .unwrap_or_else(|_| "Review".into());
@@ -561,7 +567,7 @@ async fn jira_finish(ctx: &Context, run: &AgentRun) {
             }
         }
     }
-    if live_status(ctx, &ticket).await.eq_ignore_ascii_case(&target) {
+    if live_status(ctx, ticket).await.eq_ignore_ascii_case(&target) {
         return;
     }
     // An implement run that committed nothing has nothing to review: do not move the ticket.
@@ -629,12 +635,14 @@ async fn run_agent(
     let token = run.mcp_token.clone().unwrap_or_default();
     let mcp_url = format!("{}/api/mcp/runs/{token}", ctx.agents.public().trim_end_matches('/'));
     let allowed = Setting::string("agents.allowed_tools", DEFAULT_ALLOWED_TOOLS).await?;
+    let yolo = Setting::bool("agents.yolo", false).await?;
     let args = claude::agent_args(&AgentArgs {
         run,
         session_id: &session_id,
         resume,
         mcp_url: &mcp_url,
         allowed_tools: &allowed,
+        yolo,
         system_prompt: system,
     });
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { router } from "@inertiajs/vue3";
 import { Circle, CircleCheck, Code, LoaderCircle } from "@lucide/vue";
+import BranchLink from "@/components/BranchLink.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,7 @@ defineOptions({ layout: AppLayout });
 const props = defineProps<{
   run: Run;
   ticket: Ticket | null;
+  extra_tickets?: Ticket[];
   tasks: RunTask[];
   events: RunEvent[];
   inputs: InputRequest[];
@@ -122,6 +124,19 @@ const pausedWaiting = computed(
             ticket.summary
           }}</span>
         </h1>
+        <p v-if="extra_tickets?.length" class="text-sm">
+          Also:
+          <a
+            v-for="t in extra_tickets"
+            :key="t.id"
+            :href="t.url"
+            target="_blank"
+            rel="noopener"
+            :title="t.summary"
+            class="mr-2 underline"
+            >{{ t.jira_key }}</a
+          >
+        </p>
         <p class="text-muted-foreground text-sm">
           <StateBadge :state="run.state" :stalled="run.stalled" :existing="run.existing" />
           ${{ run.cost_usd.toFixed(2) }} ·
@@ -305,7 +320,7 @@ const pausedWaiting = computed(
             <p v-if="run.triage.app"><b>App:</b> {{ run.triage.app }}</p>
             <p>{{ run.triage.plan }}</p>
             <p v-if="run.branch" class="text-muted-foreground break-all">
-              {{ run.branch }}<br />{{ run.worktree_path }}
+              <BranchLink :run-id="run.id" :branch="run.branch" /><br />{{ run.worktree_path }}
             </p>
             <p v-if="run.container_name" class="text-muted-foreground">
               Sidecar: {{ run.container_name }}

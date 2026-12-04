@@ -12,6 +12,8 @@ pub struct AgentArgs<'a> {
     pub resume: bool,
     pub mcp_url: &'a str,
     pub allowed_tools: &'a str,
+    /// Skip every permission check. The agent may run any tool without asking.
+    pub yolo: bool,
     pub system_prompt: &'a str,
 }
 
@@ -32,17 +34,26 @@ pub fn agent_args(a: &AgentArgs) -> Vec<String> {
         }
         .map(String::from),
     );
+    if a.yolo {
+        args.push("--dangerously-skip-permissions".into());
+    } else {
+        args.extend(
+            [
+                "--permission-mode",
+                "acceptEdits",
+                "--allowedTools",
+                a.allowed_tools,
+                "--permission-prompt-tool",
+                "mcp__runner__approve",
+            ]
+            .map(String::from),
+        );
+    }
     args.extend(
         [
-            "--permission-mode",
-            "acceptEdits",
-            "--allowedTools",
-            a.allowed_tools,
             "--mcp-config",
             &mcp.to_string(),
             "--strict-mcp-config",
-            "--permission-prompt-tool",
-            "mcp__runner__approve",
             "--append-system-prompt",
             a.system_prompt,
         ]

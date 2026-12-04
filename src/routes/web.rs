@@ -1,13 +1,15 @@
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{dashboard, inbox, logs, runs, settings};
+use crate::http::handlers::{dashboard, inbox, inbox_selection, logs, runs, settings};
 
 pub fn routes(route: &mut Router) {
     route.get("/", dashboard::show);
 
     route.get("/inbox", inbox::index);
     route.post("/inbox/sync", inbox::sync);
+    route.post("/inbox/dismiss", inbox_selection::dismiss);
+    route.post("/inbox/start", inbox_selection::start);
     route.post("/inbox/{ticket}/approve", inbox::approve);
     route.post("/inbox/{ticket}/dismiss", inbox::dismiss);
 

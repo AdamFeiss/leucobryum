@@ -27,7 +27,7 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
     <div class="min-h-screen">
         <nav class="border-b">
             <div class="mx-auto flex max-w-screen-2xl items-center gap-6 px-6 py-3">
-                <span class="font-semibold">Jira Agent Runner</span>
+                <span class="font-semibold">Leucobryum</span>
                 <Link
                     v-for="link in links"
                     :key="link.href"

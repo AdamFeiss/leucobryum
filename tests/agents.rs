@@ -99,6 +99,7 @@ async fn agent_args_start_or_resume_a_session_and_route_permissions_to_the_runne
 ) -> laravel::Result<()> {
     let run = AgentRun::factory().create().await?;
     let mk = |resume| AgentArgs {
+        yolo: false,
         run: &run,
         session_id: "abc",
         resume,
@@ -125,6 +126,28 @@ async fn agent_args_start_or_resume_a_session_and_route_permissions_to_the_runne
             .contains("http://x/api/mcp/runs/t")
     );
     assert!(first.contains(&"--strict-mcp-config".to_string()));
+    assert!(!first.contains(&"--dangerously-skip-permissions".to_string()));
+    Ok(())
+}
+
+#[laravel::test]
+async fn yolo_mode_skips_permission_checks_but_keeps_the_runner_tools(_app: Application) -> laravel::Result<()> {
+    let run = AgentRun::factory().create().await?;
+    let args = agent_args(&AgentArgs {
+        yolo: true,
+        run: &run,
+        session_id: "abc",
+        resume: false,
+        mcp_url: "http://x/api/mcp/runs/t",
+        allowed_tools: "Read,Edit",
+        system_prompt: "sys",
+    });
+
+    assert!(args.contains(&"--dangerously-skip-permissions".to_string()));
+    for flag in ["--permission-mode", "--allowedTools", "--permission-prompt-tool"] {
+        assert!(!args.contains(&flag.to_string()), "{flag}");
+    }
+    assert!(args.contains(&"--mcp-config".to_string()));
     Ok(())
 }
 

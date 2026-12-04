@@ -116,6 +116,20 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         state.tickets.unshift(makeTicket(n, `AUGDEV-${2400 + n}`, 'Freshly synced ticket', 'To Do'));
         return { redirect: back };
     }
+    if (path === '/inbox/dismiss' || path === '/inbox/start') {
+        const ids: number[] = body.ids ?? [];
+        const picked = state.tickets.filter((t) => ids.includes(t.id) && t.inbox_state === 'pending');
+        if (path === '/inbox/dismiss') picked.forEach((t) => (t.inbox_state = 'dismissed'));
+        else {
+            const groups = body.combined && picked.length > 1 ? [picked] : picked.map((t) => [t]);
+            for (const group of groups) {
+                const id = state.nextId++;
+                state.runs.push(runFor(id, group[0]));
+                group.forEach((t) => (t.inbox_state = 'approved'));
+            }
+        }
+        return { redirect: back };
+    }
     if ((m = /^\/inbox\/(\d+)\/(approve|dismiss)$/.exec(path))) {
         const ticket = state.tickets.find((t) => String(t.id) === m![1]);
         if (!ticket) return { notFound: true };

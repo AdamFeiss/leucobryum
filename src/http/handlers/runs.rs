@@ -16,6 +16,8 @@ pub async fn show(run: AgentRun, agents: Section<Agents>) -> laravel::Result<Pag
         Some(id) => Ticket::find(id).await?,
         None => None,
     };
+    // Tickets a combined run works on besides the first.
+    let extra_tickets: Vec<Ticket> = run.tickets().await?.into_iter().skip(1).collect();
     let tasks = RunTask::query()
         .filter(RunTask::run_id.eq(run.id))
         .order_by(RunTask::position)
@@ -37,7 +39,7 @@ pub async fn show(run: AgentRun, agents: Section<Agents>) -> laravel::Result<Pag
 
     Ok(inertia::render(
         "Runs/Show",
-        props! { run, ticket, tasks, events, inputs, diff_stat },
+        props! { run, ticket, extra_tickets, tasks, events, inputs, diff_stat },
     ))
 }
 

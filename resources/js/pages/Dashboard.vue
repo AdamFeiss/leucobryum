@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted } from 'vue';
+import BranchLink from '@/components/BranchLink.vue';
 import FilterBar from '@/components/FilterBar.vue';
 import SystemMonitor from '@/components/monitor/SystemMonitor.vue';
 import StateBadge from '@/components/StateBadge.vue';
@@ -84,6 +85,7 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
                                 />
                             </div>
                             <p class="line-clamp-2 text-sm">{{ run.ticket?.summary ?? run.prompt }}</p>
+                            <BranchLink v-if="run.branch" :run-id="run.id" :branch="run.branch" />
                             <p class="text-muted-foreground mt-auto flex flex-wrap gap-x-3 text-xs">
                                 <span>${{ run.cost_usd.toFixed(2) }}</span>
                                 <span v-if="run.triage?.repo">{{ run.triage.repo }}</span>
