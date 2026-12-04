@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import AppLayout from '../layouts/AppLayout.vue';
-import FilterBar from '../components/FilterBar.vue';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@aug/digisuite-ui-bundle/ui';
+import AppLayout from '@/layouts/AppLayout.vue';
+import FilterBar from '@/components/FilterBar.vue';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface Ticket {
     id: number;
@@ -61,7 +63,7 @@ const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
                 <CardDescription>{{ ticket.summary }}</CardDescription>
             </CardHeader>
             <CardContent class="flex gap-2">
-                <Button variant="primary" @click="act(ticket, 'approve')">Start agent</Button>
+                <Button variant="default" @click="act(ticket, 'approve')">Start agent</Button>
                 <Button variant="ghost" @click="act(ticket, 'dismiss')">Dismiss</Button>
             </CardContent>
         </Card>

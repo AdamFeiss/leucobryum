@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@aug/digisuite-ui-bundle/ui';
-import AppLayout from '../layouts/AppLayout.vue';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import AppLayout from '@/layouts/AppLayout.vue';
 
 defineOptions({ layout: AppLayout });
 const props = defineProps<{
@@ -25,38 +29,38 @@ const form = useForm({ ...props.settings });
             <CardHeader><CardTitle>Settings</CardTitle></CardHeader>
             <CardContent>
                 <form class="space-y-4" @submit.prevent="form.post('/settings', { preserveScroll: true })">
-                    <label class="block text-sm">
-                        Jira JQL
-                        <textarea v-model="form.jql" rows="3" class="mt-1 w-full rounded border p-2 font-mono text-xs" />
-                    </label>
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="block text-sm">
-                            Status when an agent starts
-                            <input v-model="form.transition_start" class="mt-1 w-full rounded border p-2" />
-                        </label>
-                        <label class="block text-sm">
-                            Status when an agent finishes
-                            <input v-model="form.transition_review" class="mt-1 w-full rounded border p-2" />
-                        </label>
-                        <label class="col-span-2 block text-sm">
-                            Do not move a ticket to the start status when it is in one of these (comma separated)
-                            <input v-model="form.skip_start_statuses" class="mt-1 w-full rounded border p-2" placeholder="Review" />
-                        </label>
-                        <label class="block text-sm">
-                            Max parallel agents
-                            <input v-model.number="form.max_concurrent" type="number" min="1" max="10" class="mt-1 w-full rounded border p-2" />
-                        </label>
-                        <label class="block text-sm">
-                            Stalled after (minutes without output)
-                            <input v-model.number="form.stall_minutes" type="number" min="1" class="mt-1 w-full rounded border p-2" />
-                        </label>
+                    <div class="space-y-1.5">
+                        <Label>Jira JQL</Label>
+                        <Textarea v-model="form.jql" rows="3" class="font-mono text-xs" />
                     </div>
-                    <label class="block text-sm">
-                        Tools agents may use without asking (comma separated)
-                        <textarea v-model="form.allowed_tools" rows="4" class="mt-1 w-full rounded border p-2 font-mono text-xs" />
-                    </label>
-                    <p v-for="(message, field) in form.errors" :key="field" class="text-sm text-red-600">{{ message }}</p>
-                    <Button type="submit" variant="primary" :disabled="form.processing">Save</Button>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <Label>Status when an agent starts</Label>
+                            <Input v-model="form.transition_start" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label>Status when an agent finishes</Label>
+                            <Input v-model="form.transition_review" />
+                        </div>
+                        <div class="col-span-2 space-y-1.5">
+                            <Label>Do not move a ticket to the start status when it is in one of these (comma separated)</Label>
+                            <Input v-model="form.skip_start_statuses" placeholder="Review" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label>Max parallel agents</Label>
+                            <Input v-model.number="form.max_concurrent" type="number" min="1" max="10" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label>Stalled after (minutes without output)</Label>
+                            <Input v-model.number="form.stall_minutes" type="number" min="1" />
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label>Tools agents may use without asking (comma separated)</Label>
+                        <Textarea v-model="form.allowed_tools" rows="4" class="font-mono text-xs" />
+                    </div>
+                    <p v-for="(message, field) in form.errors" :key="field" class="text-destructive text-sm">{{ message }}</p>
+                    <Button type="submit" variant="default" :disabled="form.processing">Save</Button>
                     <span v-if="form.recentlySuccessful" class="text-sm">Saved.</span>
                 </form>
             </CardContent>

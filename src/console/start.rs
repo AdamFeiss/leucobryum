@@ -9,6 +9,7 @@ use tokio::sync::watch;
 
 use crate::config::services::Agents;
 use crate::launcher::{self, Options};
+use crate::runtime_log;
 
 /// Run the web UI, the Jira scheduler and the agent supervisor together...
 #[command("jar:start", long_running)]
@@ -58,6 +59,12 @@ async fn start(
     }
 
     console.line("Starting. Press Ctrl+C to stop everything.");
-    launcher::run(specs, Options::default(), Arc::new(|line| println!("{line}")), shutdown).await;
+    let log_file = runtime_log::default_path();
+    runtime_log::rotate(&log_file);
+    let sink = Arc::new(move |line: String| {
+        println!("{line}");
+        runtime_log::append(&log_file, &line);
+    });
+    launcher::run(specs, Options::default(), sink, shutdown).await;
     Ok(())
 }

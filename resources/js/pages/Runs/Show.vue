@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@aug/digisuite-ui-bundle/ui';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import AppLayout from '../../layouts/AppLayout.vue';
-import StateBadge from '../../components/StateBadge.vue';
-import { TERMINAL, type InputRequest, type Run, type RunEvent, type RunTask, type Ticket } from '../../types';
+import AppLayout from '@/layouts/AppLayout.vue';
+import StateBadge from '@/components/StateBadge.vue';
+import { TERMINAL, type InputRequest, type Run, type RunEvent, type RunTask, type Ticket } from '@/types';
 
 defineOptions({ layout: AppLayout });
 const props = defineProps<{
@@ -18,6 +21,25 @@ const props = defineProps<{
 
 const finished = computed(() => TERMINAL.includes(props.run.state));
 const openInputs = computed(() => props.inputs.filter((i) => i.answer === null));
+const openQuestions = computed(() => openInputs.value.filter((i) => i.kind !== 'permission'));
+
+// Permission requests come as "Allow <tool>? <json input>". Show them as one list, not one card each.
+const permissions = computed(() =>
+    openInputs.value
+        .filter((i) => i.kind === 'permission')
+        .map((input) => {
+            const match = /^Allow (\S+?)\? ([\s\S]*)$/.exec(input.question);
+            const tool = match?.[1] ?? 'tool';
+            let detail = match?.[2] ?? input.question;
+            try {
+                const parsed = JSON.parse(detail);
+                detail = parsed.command ?? parsed.file_path ?? parsed.url ?? JSON.stringify(parsed, null, 2);
+            } catch {
+                // keep the raw text
+            }
+            return { input, tool, detail };
+        }),
+);
 
 let timer: number | undefined;
 onMounted(() => {
@@ -30,6 +52,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
 const post = (action: string) => router.post(`/runs/${props.run.id}/${action}`, {}, { preserveScroll: true });
 const answer = (input: InputRequest, value: string) =>
     router.post(`/runs/${props.run.id}/inputs/${input.id}/answer`, { answer: value }, { preserveScroll: true });
+const allowAll = () => permissions.value.forEach(({ input }) => answer(input, 'allow'));
 const free = ref<Record<number, string>>({});
 
 const log = ref<HTMLElement | null>(null);
@@ -66,7 +89,7 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
                 <h1 class="text-xl font-semibold">
                     <a v-if="ticket" :href="ticket.url" target="_blank" rel="noopener" class="underline">{{ ticket.jira_key }}</a>
                     <template v-else>Run #{{ run.id }}</template>
-                    <span v-if="ticket" class="font-normal"> {{ ticket.summary }}</span>
+                    <span v-if="ticket" class="ml-2 font-normal">{{ ticket.summary }}</span>
                 </h1>
                 <p class="text-muted-foreground text-sm">
                     <StateBadge :state="run.state" :stalled="run.stalled" />
@@ -76,8 +99,8 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
             </div>
             <div class="flex gap-2">
                 <Button v-if="canPause" variant="outline" @click="post('pause')">Pause</Button>
-                <Button v-if="canResume" variant="primary" @click="post('resume')">Resume</Button>
-                <Button v-if="run.state === 'failed'" variant="primary" @click="post('retry')">Retry</Button>
+                <Button v-if="canResume" variant="default" @click="post('resume')">Resume</Button>
+                <Button v-if="run.state === 'failed'" variant="default" @click="post('retry')">Retry</Button>
                 <Button v-if="run.branch" variant="outline" @click="post('push')">Push &amp; open MR</Button>
                 <Button v-if="canCancel" variant="destructive" @click="post('cancel')">Cancel</Button>
             </div>
@@ -85,25 +108,39 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
 
         <p v-if="run.error" class="rounded border border-red-300 p-3 text-sm text-red-700">{{ run.error }}</p>
 
-        <Card v-for="input in openInputs" :key="input.id" class="border-primary">
-            <CardHeader>
-                <CardTitle>{{ input.kind === 'permission' ? 'The agent asks for permission' : 'The agent asks a question' }}</CardTitle>
+        <Card v-if="permissions.length" class="border-primary">
+            <CardHeader class="flex flex-row items-center justify-between">
+                <CardTitle>
+                    {{ permissions.length === 1 ? 'The agent asks for permission' : `The agent asks for ${permissions.length} permissions` }}
+                </CardTitle>
+                <Button v-if="permissions.length > 1" size="sm" @click="allowAll">Allow all</Button>
             </CardHeader>
+            <CardContent class="divide-y">
+                <div v-for="{ input, tool, detail } in permissions" :key="input.id" class="flex flex-wrap items-start gap-3 py-3 first:pt-0 last:pb-0">
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <Badge variant="outline">{{ tool }}</Badge>
+                        <pre class="bg-muted max-h-40 overflow-auto rounded-md p-2 font-mono text-xs whitespace-pre-wrap">{{ detail }}</pre>
+                    </div>
+                    <div class="flex shrink-0 flex-wrap gap-2">
+                        <Button size="sm" @click="answer(input, 'allow')">Allow</Button>
+                        <Button size="sm" variant="secondary" @click="answer(input, 'allow_always')">Always allow {{ tool }}</Button>
+                        <Button size="sm" variant="outline" @click="answer(input, 'deny')">Deny</Button>
+                    </div>
+                </div>
+            </CardContent>
+        </Card>
+
+        <Card v-for="input in openQuestions" :key="input.id" class="border-primary">
+            <CardHeader><CardTitle>The agent asks a question</CardTitle></CardHeader>
             <CardContent class="space-y-3">
                 <pre class="text-sm whitespace-pre-wrap">{{ input.question }}</pre>
-                <div v-if="input.kind === 'permission'" class="flex gap-2">
-                    <Button variant="primary" @click="answer(input, 'allow')">Allow</Button>
-                    <Button variant="outline" @click="answer(input, 'deny')">Deny</Button>
+                <div v-if="input.options?.length" class="flex flex-wrap gap-2">
+                    <Button v-for="option in input.options" :key="option" variant="outline" @click="answer(input, option)">{{ option }}</Button>
                 </div>
-                <template v-else>
-                    <div v-if="input.options?.length" class="flex flex-wrap gap-2">
-                        <Button v-for="option in input.options" :key="option" variant="outline" @click="answer(input, option)">{{ option }}</Button>
-                    </div>
-                    <form class="flex gap-2" @submit.prevent="free[input.id] && answer(input, free[input.id])">
-                        <input v-model="free[input.id]" class="w-full rounded border p-2 text-sm" placeholder="Your answer" />
-                        <Button type="submit" variant="primary">Send</Button>
-                    </form>
-                </template>
+                <form class="flex gap-2" @submit.prevent="free[input.id] && answer(input, free[input.id])">
+                    <Input v-model="free[input.id]" placeholder="Your answer" />
+                    <Button type="submit">Send</Button>
+                </form>
             </CardContent>
         </Card>
 

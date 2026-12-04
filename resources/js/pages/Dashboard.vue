@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
-import { Card, CardContent } from '@aug/digisuite-ui-bundle/ui';
+import { Card, CardContent } from '@/components/ui/card';
 import { computed, onBeforeUnmount, onMounted } from 'vue';
-import AppLayout from '../layouts/AppLayout.vue';
-import StateBadge from '../components/StateBadge.vue';
-import FilterBar from '../components/FilterBar.vue';
-import type { Run } from '../types';
+import AppLayout from '@/layouts/AppLayout.vue';
+import StateBadge from '@/components/StateBadge.vue';
+import FilterBar from '@/components/FilterBar.vue';
+import type { Run } from '@/types';
 
 defineOptions({ layout: AppLayout });
 const props = defineProps<{

@@ -1,0 +1,163 @@
+// Mock versions of the Rust handlers: same URLs, same props, state kept in memory.
+import { createState, makeTicket, type RunData, type State } from './data';
+
+export let state: State = createState();
+export const reset = () => (state = createState());
+
+export interface Reply {
+    component?: string;
+    props?: Record<string, unknown>;
+    /** Redirect target for a POST. */
+    redirect?: string;
+    errors?: Record<string, string>;
+    notFound?: boolean;
+}
+
+const lower = (v: unknown) => String(v ?? '').toLowerCase();
+const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const matches = (fields: unknown[], q: string | null) =>
+    !q || q.toLowerCase().split(/\s+/).every((term) => fields.some((f) => lower(f).includes(term)));
+
+const ACTIVE = ['triaging', 'preparing', 'running', 'finalizing'];
+const TERMINAL = ['completed', 'failed', 'cancelled'];
+const FILTERS: Record<string, (r: RunData['run']) => boolean> = {
+    attention: (r) => r.state === 'waiting_input' || (r.stalled && !TERMINAL.includes(r.state)),
+    active: (r) => ACTIVE.includes(r.state),
+    queued: (r) => r.state === 'approved',
+    paused: (r) => r.state === 'paused',
+    failed: (r) => r.state === 'failed',
+    completed: (r) => r.state === 'completed',
+    cancelled: (r) => r.state === 'cancelled',
+};
+
+const find = (id: string) => state.runs.find((r) => String(r.run.id) === id);
+
+export function get(path: string, query: URLSearchParams): Reply {
+    if (path === '/') {
+        const q = clean(query.get('q'));
+        const stateFilter = query.get('state') && FILTERS[query.get('state')!] ? query.get('state')! : null;
+        const sorted = [...state.runs].map((r) => r.run).sort((a, b) => b.id - a.id);
+        const byText = sorted.filter((r) => matches([r.ticket?.jira_key, r.ticket?.summary, r.prompt, r.branch], q));
+        const counts = Object.fromEntries(Object.entries(FILTERS).map(([name, f]) => [name, byText.filter(f).length]));
+        const runs = byText.filter((r) => !stateFilter || FILTERS[stateFilter](r));
+        const pending = state.tickets.filter((t) => t.inbox_state === 'pending').length;
+        return { component: 'Dashboard', props: { runs, pending, filters: { q, state: stateFilter }, counts, total: byText.length } };
+    }
+    if (path === '/inbox') {
+        const q = clean(query.get('q'));
+        const status = clean(query.get('status'));
+        const all = state.tickets.filter((t) => t.inbox_state === 'pending');
+        const statuses = [...new Set(all.map((t) => t.jira_status))].sort();
+        const tickets = all
+            .filter((t) => !status || t.jira_status === status)
+            .filter((t) => matches([t.jira_key, t.summary, t.description, t.assignee], q));
+        return { component: 'Inbox', props: { tickets, filters: { q, status }, statuses, total: all.length } };
+    }
+    if (path === '/runs/new') return { component: 'Runs/New', props: {} };
+    if (path === '/logs') {
+        const q = clean(query.get('q'));
+        const source = clean(query.get('source'));
+        const sources = [...new Set(state.logs.map((l) => l.source))].sort();
+        const lines = state.logs.filter((l) => (!source || l.source === source) && matches([l.text], q)).slice(-500);
+        return { component: 'Logs', props: { lines, sources, filters: { q, source } } };
+    }
+    if (path === '/settings') return { component: 'Settings', props: { settings: state.settings } };
+    const m = /^\/runs\/(\d+)$/.exec(path);
+    if (m) {
+        const data = find(m[1]);
+        if (!data) return { notFound: true };
+        return { component: 'Runs/Show', props: { run: data.run, ticket: data.run.ticket ?? null, tasks: data.tasks, events: data.events, inputs: data.inputs, diff_stat: data.diff_stat } };
+    }
+    return { notFound: true };
+}
+
+export function post(path: string, body: Record<string, any>, back: string): Reply {
+    let m: RegExpExecArray | null;
+    if (path === '/inbox/sync') {
+        const n = state.nextId++;
+        state.tickets.unshift(makeTicket(n, `AUGDEV-${2400 + n}`, 'Freshly synced ticket', 'To Do'));
+        return { redirect: back };
+    }
+    if ((m = /^\/inbox\/(\d+)\/(approve|dismiss)$/.exec(path))) {
+        const ticket = state.tickets.find((t) => String(t.id) === m![1]);
+        if (!ticket) return { notFound: true };
+        ticket.inbox_state = m[2] === 'approve' ? 'approved' : 'dismissed';
+        if (m[2] === 'approve') {
+            const id = state.nextId++;
+            state.runs.push(runFor(id, ticket));
+        }
+        return { redirect: back };
+    }
+    if (path === '/runs') {
+        if (!clean(body.prompt)) return { redirect: back, errors: { prompt: 'The prompt field is required.' } };
+        const id = state.nextId++;
+        const data = runFor(id, null);
+        data.run.prompt = body.prompt;
+        state.runs.push(data);
+        return { redirect: `/runs/${id}` };
+    }
+    if ((m = /^\/runs\/(\d+)\/(pause|resume|cancel|retry|push)$/.exec(path))) {
+        const data = find(m[1]);
+        if (!data) return { notFound: true };
+        const r = data.run;
+        if (m[2] === 'pause' && !TERMINAL.includes(r.state)) Object.assign(r, { state: 'paused', desired_state: 'pause' });
+        if (m[2] === 'resume' && r.state === 'paused') Object.assign(r, { state: 'running', desired_state: 'run' });
+        if (m[2] === 'cancel' && !TERMINAL.includes(r.state)) Object.assign(r, { state: 'cancelled', desired_state: 'cancel', finished_at: new Date().toISOString() });
+        if (m[2] === 'retry' && r.state === 'failed') Object.assign(r, { state: 'approved', desired_state: 'run', error: null });
+        if (m[2] === 'push') pushNote(data, 'push', 'Pushed. MR: https://gitlab.example/mr/999');
+        return { redirect: back };
+    }
+    if ((m = /^\/runs\/(\d+)\/inputs\/(\d+)\/answer$/.exec(path))) {
+        const data = find(m[1]);
+        const input = data?.inputs.find((i) => String(i.id) === m![2]);
+        if (!data || !input) return { notFound: true };
+        input.answer ??= String(body.answer ?? '');
+        if (input.answer === 'allow_always') {
+            const tool = /^Allow (\S+?)\? /.exec(input.question)?.[1];
+            data.inputs.filter((i) => i.answer === null && tool && i.question.startsWith(`Allow ${tool}? `)).forEach((i) => (i.answer = 'allow'));
+        }
+        // Back to running once nothing is open any more, like the real server.
+        if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) data.run.state = 'running';
+        return { redirect: back };
+    }
+    if (path === '/settings') {
+        const errors: Record<string, string> = {};
+        if (!clean(body.jql)) errors.jql = 'The jql field is required.';
+        if (!(Number(body.max_concurrent) >= 1)) errors.max_concurrent = 'The max concurrent field must be at least 1.';
+        if (Object.keys(errors).length) return { redirect: back, errors };
+        Object.assign(state.settings, body);
+        return { redirect: back };
+    }
+    return { notFound: true };
+}
+
+function runFor(id: number, ticket: ReturnType<typeof makeTicket> | null): RunData {
+    return {
+        run: {
+            id, ticket_id: ticket?.id ?? null, ticket, prompt: ticket ? `Jira ticket ${ticket.jira_key}: ${ticket.summary}` : '', state: 'approved',
+            desired_state: 'run', stalled: false, session_id: null, triage: null, worktree_path: null, branch: null, container_name: null,
+            db_name: null, input_tokens: 0, output_tokens: 0, cost_usd: 0, error: null, started_at: null, last_event_at: null,
+            finished_at: null, result: null, existing: null,
+        },
+        tasks: [], events: [], inputs: [], diff_stat: null,
+    };
+}
+
+function pushNote(data: RunData, kind: string, text: string) {
+    data.events.push({ id: Date.now(), seq: data.events.length + 1, kind: `runner.${kind}`, payload: { text }, created_at: new Date().toISOString() });
+}
+
+/** Makes the UI look alive: running runs produce events, the log grows, queued runs start. */
+export function tick() {
+    for (const data of state.runs) {
+        const r = data.run;
+        if (r.state === 'approved') Object.assign(r, { state: 'running', started_at: new Date().toISOString() });
+        if (r.state === 'running' && !r.stalled) {
+            pushNote(data, 'progress', `Working… step ${data.events.length + 1}`);
+            Object.assign(r, { last_event_at: new Date().toISOString(), cost_usd: +(r.cost_usd + 0.01).toFixed(2) });
+            state.logs.push({ ts: Date.now(), source: 'agents', text: `run ${r.id} event ${data.events.length}` });
+        }
+    }
+    if (Math.random() < 0.3) state.logs.push({ ts: Date.now(), source: 'web', text: 'GET / 200 3ms' });
+    if (state.logs.length > 2000) state.logs.splice(0, state.logs.length - 2000);
+}

@@ -132,12 +132,16 @@ async fn call(run: &AgentRun, agents: &Agents, name: &str, args: &Value) -> lara
     }
 }
 
+/// The answer that allows a tool for the rest of the run, not only this call.
+pub const ALLOW_ALWAYS: &str = "allow_always";
+
 /// Permission prompt tool: blocks until the user answers in the UI or the timeout passes.
 async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Result<String> {
     let tool = args["tool_name"].as_str().unwrap_or("tool");
     let input = args["input"].clone();
-    let question = format!("Allow {tool}? {}", serde_json::to_string(&input).unwrap_or_default());
-    let options = Some(json!(["allow", "deny"]));
+    let prefix = format!("Allow {tool}? ");
+    let question = format!("{prefix}{}", serde_json::to_string(&input).unwrap_or_default());
+    let options = Some(json!(["allow", ALLOW_ALWAYS, "deny"]));
     let request = create!(InputRequest {
         run_id: run.id,
         kind: InputKind::Permission,
@@ -145,21 +149,32 @@ async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Resu
         options
     })
     .await?;
-    set_state(run.id, RunState::Running, RunState::WaitingInput).await?;
 
     let mut answer = None;
+    let mut waiting = false;
     for _ in 0..agents.permission_timeout() {
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        if always_allowed(run.id, &prefix).await? {
+            answer = Some("allow".to_string());
+            break;
+        }
         let current = InputRequest::find_or_fail(request.id).await?;
         if current.answer.is_some() {
             answer = current.answer;
             break;
         }
+        if !waiting {
+            waiting = true;
+            set_state(run.id, RunState::Running, RunState::WaitingInput).await?;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    set_state(run.id, RunState::WaitingInput, RunState::Running).await?;
+    // Calls can wait side by side: only go back to running once none of them is left open.
+    if waiting && open_permissions(run.id, request.id).await? == 0 {
+        set_state(run.id, RunState::WaitingInput, RunState::Running).await?;
+    }
 
     let verdict = match answer.as_deref() {
-        Some("allow") => json!({ "behavior": "allow", "updatedInput": input }),
+        Some("allow") | Some(ALLOW_ALWAYS) => json!({ "behavior": "allow", "updatedInput": input }),
         Some("deny") | None => {
             let message = if answer.is_none() {
                 "The user did not answer in time."
@@ -171,6 +186,23 @@ async fn approve(run: &AgentRun, agents: &Agents, args: &Value) -> laravel::Resu
         Some(other) => json!({ "behavior": "deny", "message": format!("The user denied this tool call: {other}") }),
     };
     Ok(verdict.to_string())
+}
+
+/// Has the user allowed this tool for the whole run? `prefix` is the "Allow <tool>? " start of its questions.
+async fn always_allowed(run_id: i64, prefix: &str) -> laravel::Result<bool> {
+    let all = InputRequest::query().filter(InputRequest::run_id.eq(run_id)).get().await?;
+    Ok(all
+        .iter()
+        .any(|i| i.answer.as_deref() == Some(ALLOW_ALWAYS) && i.question.starts_with(prefix)))
+}
+
+/// Permission requests of the run, other than `except`, that nobody answered yet.
+async fn open_permissions(run_id: i64, except: i64) -> laravel::Result<usize> {
+    let all = InputRequest::query().filter(InputRequest::run_id.eq(run_id)).get().await?;
+    Ok(all
+        .iter()
+        .filter(|i| i.kind == InputKind::Permission && i.answer.is_none() && i.id != except)
+        .count())
 }
 
 async fn set_state(run_id: i64, from: RunState, to: RunState) -> laravel::Result<()> {

@@ -3,8 +3,7 @@
 Polls Jira for tickets assigned to you. Every ticket you approve gets a tracked Claude CLI agent in its own git worktree.
 A web UI shows each agent's status and activity, takes your answers when an agent is stuck, and pauses, resumes, cancels or starts runs.
 
-Stack: Laravel for Rust, PostgreSQL, Inertia + Vue 3 + `@aug/digisuite-ui-bundle`.
-The `@aug` npm scope needs the GitLab registry in `~/.npmrc`.
+Stack: Laravel for Rust, PostgreSQL, Inertia + Vue 3 + shadcn-vue (Tailwind v4).
 
 ## How it works
 
@@ -37,9 +36,21 @@ Runs left active by a crash are recovered the same way.
     cargo run -- jar:start           # web UI, Jira polling and the agent supervisor together
 
 `jar:start` runs this executable three times (`web`, `schedule:work`, `agents:supervise`), prefixes each line with the part's
-name and restarts a part that crashes. Ctrl+C or SIGTERM stops all of them. `--no-web`, `--no-schedule` and `--no-agents`
+name and restarts a part that crashes. The combined output also goes to `storage/logs/runtime.log` (`JAR_LOG_FILE` moves it) and shows on the **Logs** page. Ctrl+C or SIGTERM stops all of them. `--no-web`, `--no-schedule` and `--no-agents`
 leave a part out. Once the web server answers, it opens the UI in your default browser (`--no-browser` to skip).
 The UI listens on `127.0.0.1:8000`; change it with `SERVER_PORT` and `APP_URL` in `.env`. You can also run the parts yourself: `cargo run`, `cargo run -- schedule:work`, `cargo run -- agents:supervise`.
+
+## UI development with mock data
+
+```
+npm run dev:mock    # http://localhost:5174, no Rust server and no database
+```
+
+`mock/` serves every page with the same props as the Rust handlers, using the Inertia protocol, and keeps state in memory.
+Actions work: approve or dismiss tickets, answer permissions and questions, pause, resume, cancel, retry, settings with validation errors.
+Running runs get a new event every 3 seconds and the log grows, so polling and follow mode can be tried.
+The seed data (`mock/data.ts`) has a run in every state, including one with two stacked permission requests and a question.
+`/__mock/reset` restores the seed data. When a handler's props change, change `mock/routes.ts` too.
 
 ### Run it as a service
 

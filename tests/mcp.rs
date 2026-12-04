@@ -186,3 +186,94 @@ async fn a_permission_prompt_allows_once_the_user_says_so(app: Application) -> l
     assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::Running);
     Ok(())
 }
+
+#[laravel::test]
+async fn two_permission_prompts_at_once_leave_the_run_waiting_until_both_are_answered(
+    app: Application,
+) -> laravel::Result<()> {
+    let run = run_with_token().await?;
+    let call = |command: &'static str| {
+        let app = app.clone();
+        laravel::task::spawn(async move {
+            app.post("/api/mcp/runs/tok")
+                .json(tool(
+                    "approve",
+                    json!({ "tool_name": "Bash", "input": { "command": command } }),
+                ))
+                .await
+                .json()["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+    };
+    let first = call("ls");
+    let second = call("pwd");
+
+    let answer = |index: usize, value: &'static str| async move {
+        let mut open = InputRequest::query().get().await.unwrap();
+        open.retain(|i| i.answer.is_none());
+        let mut request = open.remove(index);
+        update!(request {
+            answer: Some(value.to_string()),
+            answered_at: Some(laravel::now())
+        })
+        .await
+        .unwrap();
+    };
+    // Wait until both requests exist.
+    for _ in 0..50 {
+        if InputRequest::query().get().await?.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    answer(0, "allow").await;
+    first.await.unwrap();
+    assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::WaitingInput);
+
+    answer(0, "allow").await;
+    second.await.unwrap();
+    assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::Running);
+    Ok(())
+}
+
+#[laravel::test(app = short_timeout)]
+async fn allow_always_covers_the_same_tool_for_the_rest_of_the_run(app: Application) -> laravel::Result<()> {
+    let run = run_with_token().await?;
+    let mut earlier = InputRequest::factory()
+        .create()
+        .await?;
+    update!(earlier {
+        run_id: run.id,
+        kind: InputKind::Permission,
+        question: "Allow Bash? {\"command\":\"ls\"}".to_string(),
+        answer: Some("allow_always".to_string())
+    })
+    .await?;
+
+    let text = app
+        .post("/api/mcp/runs/tok")
+        .json(tool(
+            "approve",
+            json!({ "tool_name": "Bash", "input": { "command": "git status" } }),
+        ))
+        .await
+        .json()["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(text.contains("\"allow\""), "{text}");
+
+    // Another tool still needs an answer.
+    let other = app
+        .post("/api/mcp/runs/tok")
+        .json(tool("approve", json!({ "tool_name": "WebFetch", "input": {} })))
+        .await
+        .json()["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(other.contains("\"deny\""), "{other}");
+    Ok(())
+}

@@ -10,6 +10,7 @@ pub mod launcher;
 pub mod listeners;
 pub mod models;
 pub mod routes;
+pub mod runtime_log;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod testing;

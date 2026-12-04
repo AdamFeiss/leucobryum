@@ -384,8 +384,10 @@ async fn clone_schema(source: &str, target: &str) -> laravel::Result<()> {
         None,
     )
     .await?;
+    // Dump to a file first. Piping straight into `mysql` deadlocks on MariaDB: the dump holds
+    // a read lock on the routines table while the import tries to DROP FUNCTION.
     let pipe = format!(
-        "mysqldump -uroot -p\"$MYSQL_ROOT_PASSWORD\" --no-data --routines {source} | mysql -uroot -p\"$MYSQL_ROOT_PASSWORD\" {target}"
+        "f=$(mktemp) && mysqldump -uroot -p\"$MYSQL_ROOT_PASSWORD\" --no-data --routines --skip-lock-tables {source} > \"$f\" && mysql -uroot -p\"$MYSQL_ROOT_PASSWORD\" {target} < \"$f\"; rc=$?; rm -f \"$f\"; exit $rc"
     );
     run("docker", &["exec", mysql, "sh", "-c", &pipe], None).await?;
     Ok(())

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Badge } from '@aug/digisuite-ui-bundle/ui';
 import { computed } from 'vue';
+import { Badge } from '@/components/ui/badge';
 
 const props = defineProps<{ state: string; stalled?: boolean }>();
 
