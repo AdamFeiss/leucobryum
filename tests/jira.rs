@@ -386,3 +386,47 @@ async fn selected_tickets_are_closed_together(app: Application) -> laravel::Resu
     }
     Ok(())
 }
+
+fn finished(mut issue: Value, status: &str) -> Value {
+    issue["fields"]["status"] = json!({ "name": status, "statusCategory": { "key": "done" } });
+    issue
+}
+
+#[laravel::test(app = jira_app)]
+async fn tickets_jira_finished_leave_the_inbox(app: Application) -> laravel::Result<()> {
+    // First poll: both tickets are open. Second poll: the JQL no longer returns them. The lookup by key shows that
+    // one is a duplicate now (a finished status category) and the other only moved on.
+    let _http = client::fake().with(
+        "*/search/jql",
+        client::sequence()
+            .push(json!({ "issues": [issue("PROJ-1", "One"), issue("PROJ-2", "Two")], "isLast": true }))
+            .push(json!({ "issues": [], "isLast": true }))
+            .push(json!({ "issues": [finished(issue("PROJ-1", "One"), "Duplicate"), {
+                "key": "PROJ-2",
+                "fields": { "summary": "Two", "status": { "name": "In Review", "statusCategory": { "key": "indeterminate" } } }
+            }], "isLast": true })),
+    );
+
+    sync_tickets(&jira_config(&app)).await?;
+    sync_tickets(&jira_config(&app)).await?;
+
+    let one = Ticket::query()
+        .filter(Ticket::jira_key.eq("PROJ-1"))
+        .first()
+        .await?
+        .unwrap();
+    let two = Ticket::query()
+        .filter(Ticket::jira_key.eq("PROJ-2"))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(
+        (one.inbox_state, one.jira_status.as_str()),
+        (InboxState::Closed, "Duplicate")
+    );
+    assert_eq!(
+        (two.inbox_state, two.jira_status.as_str()),
+        (InboxState::Pending, "In Review")
+    );
+    Ok(())
+}

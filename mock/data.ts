@@ -10,7 +10,7 @@ export interface LogLine {
 }
 
 export interface Inbox extends Ticket {
-    inbox_state: 'pending' | 'approved' | 'dismissed';
+    inbox_state: 'pending' | 'approved' | 'dismissed' | 'closed';
     description: string;
 }
 

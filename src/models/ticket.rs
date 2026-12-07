@@ -11,6 +11,8 @@ pub enum InboxState {
     Pending,
     Approved,
     Dismissed,
+    /// Jira finished the ticket (done, won't do, duplicate, ...) while it waited in the inbox.
+    Closed,
 }
 
 #[model]

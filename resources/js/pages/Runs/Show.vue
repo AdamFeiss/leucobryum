@@ -71,6 +71,8 @@ const free = ref<Record<number, string>>({});
 
 const canPause = computed(() => props.run.state === 'running' || props.run.state === 'waiting_input');
 const canResume = computed(() => props.run.state === 'paused' && props.run.desired_state !== 'run');
+// A merged or closed MR takes no more pushes: a push would open a new one. New work is a new run.
+const mrFinished = computed(() => ['merged', 'closed'].includes(props.run.existing?.mr?.state ?? ''));
 const editing = ref(false);
 const canEdit = computed(() => ['approved', 'failed', 'cancelled'].includes(props.run.state));
 const canDelete = computed(() => canEdit.value || props.run.state === 'completed');
@@ -177,7 +179,7 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
                     </a>
                 </Button>
                 <Button
-                    v-if="run.branch && diff_stat"
+                    v-if="run.branch && diff_stat && !mrFinished"
                     variant="outline"
                     @click="post('push')"
                 >
