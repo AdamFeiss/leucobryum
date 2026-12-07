@@ -44,6 +44,9 @@ pub struct Agents {
     /// Comma separated style guide files that go into every agent's system prompt.
     #[env("JAR_SKILL_FILES")]
     pub skill_files: Option<String>,
+    /// Where the Skills page reads and writes the user's Claude skills. Default `~/.claude/skills`.
+    #[env("JAR_CLAUDE_SKILLS_DIR")]
+    pub claude_skills_dir: Option<String>,
 }
 
 fn home(rest: &str) -> String {
@@ -95,6 +98,9 @@ impl Agents {
                 "~/gitlab/personal-claude/skills/technical-writing-style/REFERENCE.md".into(),
             ],
         }
+    }
+    pub fn claude_skills(&self) -> std::path::PathBuf {
+        std::path::PathBuf::from(self.claude_skills_dir.clone().unwrap_or_else(|| home(".claude/skills")))
     }
     pub fn editor(&self) -> String {
         self.editor_bin.clone().unwrap_or_else(|| "code".into())

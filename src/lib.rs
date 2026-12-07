@@ -1,5 +1,6 @@
 pub mod agents;
 mod app;
+pub mod claude_skills;
 pub mod config;
 pub mod connectors;
 mod console;

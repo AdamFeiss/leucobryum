@@ -24,6 +24,7 @@ export interface RunData {
 
 export interface State {
     nextId: number;
+    skills: Record<string, string>;
     tickets: Inbox[];
     runs: RunData[];
     logs: LogLine[];
@@ -488,6 +489,12 @@ export function createState(): State {
 
     return {
         nextId: 100,
+        skills: {
+            'technical-writing-style':
+                '---\nname: technical-writing-style\ndescription: Apply simplified technical writing rules to documentation.\n---\n\n# Technical writing\n\nUse short sentences.\n',
+            caveman:
+                '---\nname: caveman\ndescription: >\n  Ultra-compressed communication mode.\n---\n\nRespond terse.\n',
+        },
         tickets,
         runs,
         logs,

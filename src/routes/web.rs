@@ -1,7 +1,7 @@
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{connectors, dashboard, inbox, inbox_selection, logs, runs, settings};
+use crate::http::handlers::{connectors, dashboard, inbox, inbox_selection, logs, runs, settings, skills};
 
 pub fn routes(route: &mut Router) {
     route.get("/", dashboard::show);
@@ -16,6 +16,12 @@ pub fn routes(route: &mut Router) {
     route.post("/inbox/{ticket}/dismiss", inbox::dismiss);
     route.post("/inbox/{ticket}/done", inbox::done);
     route.post("/inbox/{ticket}/wont-do", inbox::wont_do);
+
+    route.get("/skills", skills::index);
+    route.post("/skills", skills::store);
+    route.get("/skills/{name}", skills::show);
+    route.post("/skills/{name}", skills::update);
+    route.post("/skills/{name}/delete", skills::destroy);
 
     route.get("/runs/new", runs::create_form);
     route.post("/runs", runs::store);

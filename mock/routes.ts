@@ -16,6 +16,7 @@ export interface Reply {
 
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
 const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const description = (content: string) => /^description:\s*>?\s*\n?\s*(.+)$/m.exec(content)?.[1]?.trim() ?? '';
 const matches = (fields: unknown[], q: string | null) =>
     !q ||
     q
@@ -125,6 +126,17 @@ export function get(path: string, query: URLSearchParams): Reply {
             .slice(-500);
         return { component: 'Logs', props: { lines, sources, counts, filters: { q, source, level } } };
     }
+    if (path === '/skills') {
+        const skills = Object.entries(state.skills)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([name, content]) => ({ name, description: description(content), files: 0 }));
+        return { component: 'Skills', props: { skills, dir: '/home/me/.claude/skills' } };
+    }
+    const sk = /^\/skills\/([a-z0-9-]+)$/.exec(path);
+    if (sk && state.skills[sk[1]] !== undefined) {
+        const skill = { name: sk[1], content: state.skills[sk[1]], files: [] };
+        return { component: 'Skills/Edit', props: { skill, dir: '/home/me/.claude/skills' } };
+    }
     if (path === '/connectors') {
         const connectors = Object.entries(catalog.kinds).map(([kind, def]) => ({
             kind,
@@ -228,6 +240,37 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
             const id = state.nextId++;
             state.runs.push(runFor(id, ticket));
         }
+        return { redirect: back };
+    }
+    if (path === '/skills') {
+        const name = String(body.name ?? '')
+            .trim()
+            .toLowerCase();
+        if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) {
+            return {
+                redirect: back,
+                errors: { name: 'Use lowercase letters, digits and `-` (at most 64 characters).' },
+            };
+        }
+        if (state.skills[name] !== undefined) {
+            return { redirect: back, errors: { name: `A skill named \`${name}\` exists already.` } };
+        }
+        state.skills[name] = `---\nname: ${name}\ndescription: ${body.description}\n---\n\n# ${name}\n`;
+        return { redirect: `/skills/${name}` };
+    }
+    if ((m = /^\/skills\/([a-z0-9-]+)(\/delete)?$/.exec(path)) && state.skills[m[1]] !== undefined) {
+        if (m[2]) {
+            delete state.skills[m[1]];
+            return { redirect: '/skills' };
+        }
+        const content = String(body.content ?? '');
+        if (!/^---\n[\s\S]*\bname:[\s\S]*\bdescription:[\s\S]*\n---/.test(content)) {
+            return {
+                redirect: back,
+                errors: { content: 'The file must start with front matter that has name and description.' },
+            };
+        }
+        state.skills[m[1]] = content;
         return { redirect: back };
     }
     if (path === '/runs') {

@@ -19,7 +19,7 @@ import {
 import { manageInstances, openInstance, shell } from '@/lib/shell';
 import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Inbox, LayoutDashboard, Monitor, Moon, Plug, Plus, ScrollText, Settings, Sun } from '@lucide/vue';
+import { Inbox, LayoutDashboard, Monitor, Moon, Plug, Plus, ScrollText, Settings, Sparkles, Sun } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 const page = usePage<{ instance: string | null }>();
@@ -38,6 +38,7 @@ const links = [
     { href: '/runs/new', label: 'New run', icon: Plus },
     { href: '/logs', label: 'Logs', icon: ScrollText },
     { href: '/connectors', label: 'Connectors', icon: Plug },
+    { href: '/skills', label: 'Skills', icon: Sparkles },
     { href: '/settings', label: 'Settings', icon: Settings },
 ];
 const theme = ref<Theme>(getTheme());

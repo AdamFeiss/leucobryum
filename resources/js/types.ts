@@ -101,3 +101,16 @@ export interface ConnectorState {
     token_set: boolean;
     workflow: WorkflowStep[];
 }
+
+export interface SkillSummary {
+    name: string;
+    description: string;
+    /** Files besides SKILL.md. */
+    files: number;
+}
+
+export interface Skill {
+    name: string;
+    content: string;
+    files: string[];
+}

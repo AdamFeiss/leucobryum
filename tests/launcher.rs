@@ -200,6 +200,7 @@ fn the_ui_url_follows_app_url_then_the_server_port() {
         server_port: port,
         permission_timeout_secs: None,
         skill_files: None,
+        claude_skills_dir: None,
         editor_bin: None,
     };
 

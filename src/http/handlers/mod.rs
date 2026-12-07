@@ -8,3 +8,4 @@ pub mod mcp;
 pub mod monitor;
 pub mod runs;
 pub mod settings;
+pub mod skills;
