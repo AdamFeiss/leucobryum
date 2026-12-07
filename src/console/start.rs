@@ -76,8 +76,9 @@ async fn start(
         if instance.mode == Mode::Remote {
             console.line("Warning: remote mode has no access control. Use it on a trusted network only.");
         }
-        migrate(&exe, &child_env).await?;
     }
+    // Also without an instance, for the database of `DATABASE_URL`: a new release may add columns.
+    migrate(&exe, &child_env).await?;
 
     if !no_web && !no_browser {
         let url = match &instance {
@@ -149,7 +150,7 @@ fn instance_from_args(
     }))
 }
 
-/// Applies pending migrations to the instance database before the parts start.
+/// Applies pending migrations before the parts start.
 async fn migrate(exe: &std::path::Path, env: &[(String, String)]) -> laravel::Result<()> {
     let status = tokio::process::Command::new(exe)
         .arg("migrate")
