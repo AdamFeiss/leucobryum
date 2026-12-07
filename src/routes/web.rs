@@ -10,8 +10,12 @@ pub fn routes(route: &mut Router) {
     route.post("/inbox/sync", inbox::sync);
     route.post("/inbox/dismiss", inbox_selection::dismiss);
     route.post("/inbox/start", inbox_selection::start);
+    route.post("/inbox/done", inbox_selection::done);
+    route.post("/inbox/wont-do", inbox_selection::wont_do);
     route.post("/inbox/{ticket}/approve", inbox::approve);
     route.post("/inbox/{ticket}/dismiss", inbox::dismiss);
+    route.post("/inbox/{ticket}/done", inbox::done);
+    route.post("/inbox/{ticket}/wont-do", inbox::wont_do);
 
     route.get("/runs/new", runs::create_form);
     route.post("/runs", runs::store);

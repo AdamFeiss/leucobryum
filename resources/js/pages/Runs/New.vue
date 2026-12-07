@@ -1,29 +1,37 @@
 <script setup lang="ts">
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import AppLayout from '@/layouts/AppLayout.vue';
+import type { Ticket } from '@/types';
 import { useForm } from '@inertiajs/vue3';
 
 defineOptions({ layout: AppLayout });
+// Set when the form was opened from an inbox ticket: the run works on it and the text is extra instructions.
+const props = defineProps<{ ticket?: Pick<Ticket, 'id' | 'jira_key' | 'summary' | 'url'> | null }>();
 
-const form = useForm({ prompt: '', repo: '', app: '', kind: 'implement' });
+const form = useForm({ prompt: '', repo: '', app: '', kind: 'implement', ticket_id: props.ticket?.id ?? null });
 </script>
 
 <template>
     <main class="mx-auto max-w-5xl p-6">
         <Card>
-            <CardHeader><CardTitle>New run</CardTitle></CardHeader>
+            <CardHeader>
+                <CardTitle>{{ ticket ? `Custom run for ${ticket.jira_key}` : 'New run' }}</CardTitle>
+                <CardDescription v-if="ticket">{{ ticket.summary }}</CardDescription>
+            </CardHeader>
             <CardContent>
                 <form
                     class="space-y-4"
                     @submit.prevent="form.post('/runs')"
                 >
                     <div class="space-y-1.5">
-                        <Label for="prompt">What should the agent do?</Label>
+                        <Label for="prompt">
+                            {{ ticket ? 'Additional instructions' : 'What should the agent do?' }}
+                        </Label>
                         <Textarea
                             id="prompt"
                             v-model="form.prompt"
@@ -71,7 +79,7 @@ const form = useForm({ prompt: '', repo: '', app: '', kind: 'implement' });
                         variant="default"
                         :disabled="form.processing"
                     >
-                        Start run
+                        {{ ticket ? 'Start agent' : 'Start run' }}
                     </Button>
                 </form>
             </CardContent>

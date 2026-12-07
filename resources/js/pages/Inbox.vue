@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FilterBar from '@/components/FilterBar.vue';
+import TicketActionsMenu from '@/components/TicketActionsMenu.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -7,6 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { router } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import { toast } from 'vue-sonner';
 
 interface Ticket {
     id: number;
@@ -50,13 +52,32 @@ const toggleCard = (ticket: Ticket, event: MouseEvent) => {
 };
 const toggleAll = () => (selected.value = allSelected.value ? [] : props.tickets.map((t) => t.id));
 
-const bulk = (path: 'dismiss' | 'start', combined = false) => {
+const bulk = (path: 'dismiss' | 'start' | 'done' | 'wont-do', combined = false) => {
     const ids = props.tickets.map((t) => t.id).filter((id) => selected.value.includes(id));
-    router.post(`/inbox/${path}`, { ids, combined }, { preserveScroll: true, onSuccess: () => (selected.value = []) });
+    router.post(
+        `/inbox/${path}`,
+        { ids, combined },
+        {
+            preserveScroll: true,
+            onSuccess: () => (selected.value = []),
+            // Jira may refuse some tickets. Those stay in the inbox, and the selection too.
+            onError: (errors) => toast.error(errors.status ?? 'Jira did not accept the change.'),
+        },
+    );
 };
 
 const act = (ticket: Ticket, action: 'approve' | 'dismiss') =>
     router.post(`/inbox/${ticket.id}/${action}`, {}, { preserveScroll: true });
+const custom = (ticket: Ticket) => router.get('/runs/new', { ticket: ticket.id });
+// Jira may refuse the move: the ticket then stays in the inbox and the reason shows up here.
+const close = (ticket: Ticket, action: 'done' | 'wont-do') =>
+    router.post(
+        `/inbox/${ticket.id}/${action}`,
+        {},
+        {
+            onError: (errors) => toast.error(errors.status ?? 'Jira did not accept the change.'),
+        },
+    );
 const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
 </script>
 
@@ -125,6 +146,20 @@ const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
                 <Button
                     size="sm"
                     variant="outline"
+                    @click="bulk('done')"
+                >
+                    Mark {{ selected.length }} as done
+                </Button>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    @click="bulk('wont-do')"
+                >
+                    Mark {{ selected.length }} as won't do
+                </Button>
+                <Button
+                    size="sm"
+                    variant="outline"
                     @click="bulk('dismiss')"
                 >
                     Dismiss {{ selected.length }}
@@ -170,6 +205,14 @@ const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
                     >
                         Dismiss
                     </Button>
+                    <TicketActionsMenu
+                        :label="ticket.jira_key"
+                        @start="act(ticket, 'approve')"
+                        @custom="custom(ticket)"
+                        @done="close(ticket, 'done')"
+                        @wont-do="close(ticket, 'wont-do')"
+                        @dismiss="act(ticket, 'dismiss')"
+                    />
                 </CardContent>
             </Card>
         </div>

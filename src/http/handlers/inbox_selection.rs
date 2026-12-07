@@ -1,6 +1,10 @@
+use laravel::config::Section;
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
+use crate::config::services::Jira;
+use crate::http::handlers::inbox::close_ticket;
 use crate::models::{AgentRun, InboxState, Ticket};
 
 #[laravel::input]
@@ -74,4 +78,27 @@ pub async fn start(Valid(form): Valid<StartSelection>) -> laravel::Result<Redire
         (Some(id), true) => Redirect::to(format!("/runs/{id}")),
         _ => Redirect::to("/"),
     })
+}
+
+/// Moves every selected ticket to its closing status in Jira. Tickets Jira refuses stay selected in the inbox, and the
+/// reasons come back together.
+async fn close_selection(form: Selection, kind: &str, jira: &Jira) -> laravel::Result<Redirect> {
+    let mut failures = Vec::new();
+    for ticket in pending(&form.ids).await? {
+        if let Err(message) = close_ticket(ticket, kind, jira).await? {
+            failures.push(message);
+        }
+    }
+    if !failures.is_empty() {
+        invalid!(status => failures.join(" "));
+    }
+    Ok(Redirect::back())
+}
+
+pub async fn done(jira: Section<Jira>, Valid(form): Valid<Selection>) -> laravel::Result<Redirect> {
+    close_selection(form, "done", &jira).await
+}
+
+pub async fn wont_do(jira: Section<Jira>, Valid(form): Valid<Selection>) -> laravel::Result<Redirect> {
+    close_selection(form, "wont_do", &jira).await
 }

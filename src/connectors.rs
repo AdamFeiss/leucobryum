@@ -234,6 +234,30 @@ pub async fn jql() -> String {
     .unwrap_or(setting("jira.jql", DEFAULT_JQL).await)
 }
 
+/// The Jira status for "Mark as done" (`done`) and "Mark as won't do" (`wont_do`).
+pub async fn closing_status(kind: &str) -> String {
+    match kind {
+        "wont_do" => setting("jira.transition.wont_do", "Won't Do").await,
+        _ => setting("jira.transition.done", "Fertig").await,
+    }
+}
+
+/// The statuses a ticket passes on its way to a closing status: the workflow does not allow jumping to it from
+/// "Ready for Development" or "In Arbeit".
+pub async fn closing_via() -> Vec<String> {
+    with_review(
+        transition_via().await,
+        setting("jira.transition.review", "Review").await,
+    )
+}
+
+fn with_review(mut via: Vec<String>, review: String) -> Vec<String> {
+    if !via.iter().any(|v| v.eq_ignore_ascii_case(&review)) {
+        via.push(review);
+    }
+    via
+}
+
 /// The statuses a ticket may pass on its way to a target status.
 pub async fn transition_via() -> Vec<String> {
     let from_connector = match Connector::active(JIRA).await {
@@ -287,5 +311,16 @@ mod tests {
         let bad_event = step("a", "run.exploded", "jira.comment_findings", true, json!({}));
         assert!(validate_workflow(JIRA, &[bad_event]).is_err());
         assert!(validate_workflow(JIRA, &[ok.clone(), ok]).is_err(), "duplicate id");
+    }
+
+    #[test]
+    fn closing_goes_through_review_once() {
+        let via = vec!["Ready for Development".to_string(), "In Arbeit".to_string()];
+        assert_eq!(
+            with_review(via.clone(), "Review".into()),
+            ["Ready for Development", "In Arbeit", "Review"]
+        );
+        let with = with_review(via, "Review".into());
+        assert_eq!(with_review(with.clone(), "review".into()), with);
     }
 }

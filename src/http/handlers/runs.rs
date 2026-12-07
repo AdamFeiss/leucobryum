@@ -65,8 +65,18 @@ async fn diff_stat(agents: &Agents, run: &AgentRun) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-pub async fn create_form() -> Page {
-    inertia::render("Runs/New", props! {})
+/// `?ticket=<id>` makes it the form for a custom run on that ticket.
+#[laravel::query]
+pub struct NewRunQuery {
+    ticket: Option<i64>,
+}
+
+pub async fn create_form(Query(query): Query<NewRunQuery>) -> laravel::Result<Page> {
+    let ticket = match query.ticket {
+        Some(id) => Ticket::find(id).await?.filter(|t| t.inbox_state == InboxState::Pending),
+        None => None,
+    };
+    Ok(inertia::render("Runs/New", props! { ticket }))
 }
 
 #[laravel::input]
@@ -77,6 +87,8 @@ pub struct NewRun {
     repo: Option<String>,
     app: Option<String>,
     kind: Option<String>,
+    /// A pending inbox ticket: the run works on it, and `prompt` holds the extra instructions.
+    ticket_id: Option<i64>,
 }
 
 /// The triage a form describes. No repo means triage has to run first.
@@ -89,11 +101,37 @@ fn form_triage(form: &NewRun, plan: &str) -> Option<serde_json::Value> {
 /// A free-form run, not tied to a ticket. Giving a repo skips the triage step.
 pub async fn store(Valid(form): Valid<NewRun>) -> laravel::Result<Redirect> {
     let triage = form_triage(&form, "");
-    let run = create!(AgentRun {
-        prompt: form.prompt,
-        triage
-    })
-    .await?;
+    let ticket = match form.ticket_id {
+        Some(id) => Ticket::find(id).await?.filter(|t| t.inbox_state == InboxState::Pending),
+        None => None,
+    };
+    let run = match ticket {
+        Some(mut ticket) => {
+            let prompt = format!(
+                "{}\n\nAdditional instructions:\n{}",
+                AgentRun::prompt_for(&ticket),
+                form.prompt.trim()
+            );
+            let run = create!(AgentRun {
+                ticket_id: ticket.id,
+                prompt,
+                triage
+            })
+            .await?;
+            update!(ticket {
+                inbox_state: InboxState::Approved
+            })
+            .await?;
+            run
+        }
+        None => {
+            create!(AgentRun {
+                prompt: form.prompt,
+                triage
+            })
+            .await?
+        }
+    };
     Ok(Redirect::to(format!("/runs/{}", run.id)))
 }
 
@@ -120,6 +158,7 @@ pub async fn update(mut run: AgentRun, Valid(edit): Valid<EditRun>) -> laravel::
         repo: edit.repo,
         app: edit.app,
         kind: edit.kind,
+        ticket_id: None,
     };
     if !editable(run.state) {
         return Err(laravel::abort(422));

@@ -107,7 +107,8 @@ export function get(path: string, query: URLSearchParams): Reply {
         return { component: 'Inbox', props: { tickets, filters: { q, status }, statuses, total: all.length } };
     }
     if (path === '/runs/new') {
-        return { component: 'Runs/New', props: {} };
+        const ticket = state.tickets.find((t) => String(t.id) === query.get('ticket') && t.inbox_state === 'pending');
+        return { component: 'Runs/New', props: { ticket: ticket ?? null } };
     }
     if (path === '/logs') {
         const q = clean(query.get('q'));
@@ -180,11 +181,21 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         state.tickets.unshift(makeTicket(n, `AUGDEV-${2400 + n}`, 'Freshly synced ticket', 'To Do'));
         return { redirect: back };
     }
-    if (path === '/inbox/dismiss' || path === '/inbox/start') {
+    if (path === '/inbox/dismiss' || path === '/inbox/start' || path === '/inbox/done' || path === '/inbox/wont-do') {
         const ids: number[] = body.ids ?? [];
         const picked = state.tickets.filter((t) => ids.includes(t.id) && t.inbox_state === 'pending');
         if (path === '/inbox/dismiss') {
             picked.forEach((t) => (t.inbox_state = 'dismissed'));
+        } else if (path === '/inbox/done' || path === '/inbox/wont-do') {
+            for (const ticket of picked) {
+                const data = runFor(state.nextId++, ticket);
+                Object.assign(data.run, {
+                    state: 'completed',
+                    prompt: `Move ${ticket.jira_key} to the closing status.`,
+                });
+                state.runs.push(data);
+                ticket.inbox_state = 'approved';
+            }
         } else {
             const groups = body.combined && picked.length > 1 ? [picked] : picked.map((t) => [t]);
             for (const group of groups) {
@@ -194,6 +205,18 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
             }
         }
         return { redirect: back };
+    }
+    if ((m = /^\/inbox\/(\d+)\/(done|wont-do)$/.exec(path))) {
+        const ticket = state.tickets.find((t) => String(t.id) === m![1]);
+        if (!ticket) {
+            return { notFound: true };
+        }
+        const id = state.nextId++;
+        const data = runFor(id, ticket);
+        Object.assign(data.run, { state: 'completed', prompt: `Move ${ticket.jira_key} to the closing status.` });
+        state.runs.push(data);
+        ticket.inbox_state = 'approved';
+        return { redirect: `/runs/${id}` };
     }
     if ((m = /^\/inbox\/(\d+)\/(approve|dismiss)$/.exec(path))) {
         const ticket = state.tickets.find((t) => String(t.id) === m![1]);
@@ -212,8 +235,12 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
             return { redirect: back, errors: { prompt: 'The prompt field is required.' } };
         }
         const id = state.nextId++;
-        const data = runFor(id, null);
-        data.run.prompt = body.prompt;
+        const ticket = state.tickets.find((t) => t.id === body.ticket_id && t.inbox_state === 'pending') ?? null;
+        const data = runFor(id, ticket);
+        data.run.prompt = ticket ? `${ticket.summary}\n\nAdditional instructions:\n${body.prompt}` : body.prompt;
+        if (ticket) {
+            ticket.inbox_state = 'approved';
+        }
         state.runs.push(data);
         return { redirect: `/runs/${id}` };
     }

@@ -317,3 +317,72 @@ async fn starting_selected_tickets_skips_those_no_longer_pending(app: Applicatio
     assert!(runs.iter().all(|r| r.extra_ticket_ids.is_none()));
     Ok(())
 }
+
+#[laravel::test(app = jira_app)]
+async fn marking_a_ticket_done_moves_it_in_jira_and_keeps_a_finished_run(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "*/transitions",
+        json!({ "transitions": [{ "id": "51", "name": "Close", "to": { "name": "Fertig" } }] }),
+    );
+    let ticket = Ticket::factory().create().await?;
+
+    app.post(format!("/inbox/{}/done", ticket.id)).await.assert_redirect();
+
+    http.assert_sent(|r| r.url().ends_with("/transitions") && r.method() == "POST");
+    let run = AgentRun::query().first().await?.expect("a run");
+    assert_eq!(run.state, app::models::RunState::Completed);
+    assert_eq!(run.ticket_id, Some(ticket.id));
+    assert_eq!(Ticket::find_or_fail(ticket.id).await?.inbox_state, InboxState::Approved);
+    Ok(())
+}
+
+#[laravel::test(app = jira_app)]
+async fn a_ticket_stays_in_the_inbox_when_jira_has_no_such_transition(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", json!({ "transitions": [] }));
+    let ticket = Ticket::factory().create().await?;
+
+    app.post(format!("/inbox/{}/wont-do", ticket.id)).await;
+
+    assert!(AgentRun::query().first().await?.is_none());
+    assert_eq!(Ticket::find_or_fail(ticket.id).await?.inbox_state, InboxState::Pending);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_custom_run_on_a_ticket_carries_the_extra_instructions(app: Application) -> laravel::Result<()> {
+    let ticket = Ticket::factory().create().await?;
+
+    app.get(format!("/runs/new?ticket={}", ticket.id))
+        .await
+        .assert_inertia()
+        .component("Runs/New")
+        .equals("ticket.id", ticket.id);
+    app.post("/runs")
+        .form([("prompt", "Only touch the API."), ("ticket_id", &ticket.id.to_string())])
+        .await
+        .assert_redirect();
+
+    let run = AgentRun::query().first().await?.expect("a run");
+    assert_eq!(run.ticket_id, Some(ticket.id));
+    assert!(run.prompt.contains(&ticket.jira_key) && run.prompt.ends_with("Only touch the API."));
+    assert_eq!(Ticket::find_or_fail(ticket.id).await?.inbox_state, InboxState::Approved);
+    Ok(())
+}
+
+#[laravel::test(app = jira_app)]
+async fn selected_tickets_are_closed_together(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "*/transitions",
+        json!({ "transitions": [{ "id": "51", "name": "Close", "to": { "name": "Fertig" } }] }),
+    );
+    let one = Ticket::factory().create().await?;
+    let two = Ticket::factory().create().await?;
+
+    app.post("/inbox/done").json(json!({ "ids": [one.id, two.id] })).await;
+
+    assert_eq!(AgentRun::query().get().await?.len(), 2);
+    for id in [one.id, two.id] {
+        assert_eq!(Ticket::find_or_fail(id).await?.inbox_state, InboxState::Approved);
+    }
+    Ok(())
+}
