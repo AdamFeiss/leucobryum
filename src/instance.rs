@@ -161,9 +161,48 @@ pub async fn ensure_database(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The database name for `jar_<name>` after the checks that make it safe to put into a statement.
+fn checked_database(url: &str) -> Result<&str, String> {
+    let database = database_of(url).ok_or("DATABASE_URL has no database name")?;
+    if database == "postgres" || !database.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(format!("refusing to drop database `{database}`"));
+    }
+    Ok(database)
+}
+
+/// Drops the instance database. It fails while a runner is connected to it, which is the safety check.
+/// Returns whether the database existed.
+pub async fn drop_database(url: &str) -> Result<bool, String> {
+    let database = checked_database(url)?;
+    let admin = with_database(url, "postgres")?;
+    let mut conn = PgConnection::connect(&admin)
+        .await
+        .map_err(|e| format!("cannot reach Postgres: {e}"))?;
+    let exists: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_database WHERE datname = $1")
+        .bind(database)
+        .fetch_optional(&mut conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    if exists.is_none() {
+        return Ok(false);
+    }
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP DATABASE \"{database}\"")))
+        .execute(&mut conn)
+        .await
+        .map_err(|e| format!("cannot drop database {database}: {e}. Is a runner of this instance still running?"))?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_instance_databases_can_be_dropped() {
+        assert!(checked_database("postgres://u:p@h/jar_team_a").is_ok());
+        assert!(checked_database("postgres://u:p@h/postgres").is_err());
+        assert!(checked_database("postgres://u:p@h/a;drop").is_err());
+    }
 
     #[test]
     fn names() {

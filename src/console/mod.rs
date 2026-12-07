@@ -1,3 +1,4 @@
+mod drop_instance;
 mod inspire;
 mod jira_sync;
 mod start;
