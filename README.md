@@ -5,6 +5,65 @@ A web UI shows each agent's status and activity, takes your answers when an agen
 
 Stack: Laravel for Rust, PostgreSQL, Inertia + Vue 3 + shadcn-vue (Tailwind v4).
 
+## Architecture
+
+The product has two parts: the **desktop app** (a Tauri window, repository `leucobryum-desktop`) and the **runner backend** (this repository).
+The desktop app keeps a list of instances. An instance is either local or remote.
+
+```mermaid
+flowchart LR
+    subgraph Desktop["Machine of the user"]
+        App["Desktop app (Tauri)<br/>instances.json: saved instances"]
+        subgraph Local["Local instance (Linux)"]
+            RL["leucobryum jar:start<br/>--instance a --root ~/jar/a"]
+            AL["Agents: claude -p in git worktrees"]
+            RL --> AL
+        end
+        PG[("Postgres server<br/>jar_a, jar_b, ...")]
+    end
+    subgraph Server["Other machine in the network"]
+        RR["leucobryum jar:start<br/>--instance team --mode remote"]
+        AR["Agents: claude -p in git worktrees"]
+        PGR[("Postgres server<br/>jar_team")]
+        RR --> AR
+        RR --> PGR
+    end
+    Jira[("Jira Cloud")]
+    GL[("GitLab")]
+
+    App -- "starts and opens http://localhost:port" --> RL
+    App -- "opens http://host:port" --> RR
+    RL --> PG
+    RL & RR -- "poll tickets, move status" --> Jira
+    AL & AR -- "push, merge requests (glab)" --> GL
+```
+
+| Part | Where it runs | Owns |
+| --- | --- | --- |
+| Desktop app | User's machine | List of instances, window. Starts local runners. No secrets. |
+| Runner (`jar:start`) | Local: user's machine. Remote: any host. | Web UI, Jira polling, agent supervisor |
+| Postgres | One shared server per host | One database per instance (`jar_<name>`) |
+| Agents | Same host as their runner | Claude, `glab` and git logins of that host's user |
+
+Instance state lives in the instance root: `<root>/.jar/.env` (Jira credentials and other settings), `<root>/.jar/runtime.log` and `<root>/workspaces/` (git worktrees).
+Secrets stay on the host that runs the runner. The desktop app never stores them.
+
+### Instances
+
+    leucobryum jar:start --instance team --root ~/jar/team --mode local --port 8001
+
+| Option | Meaning |
+| --- | --- |
+| `--instance <name>` | Name of the instance (`a-z`, `0-9`, `-`, `_`). It sets the database `jar_<name>`. Needs `--root`. |
+| `--root <dir>` | Root directory of the instance. The runner creates it. |
+| `--mode local\|remote` | `local` listens on `127.0.0.1`. `remote` listens on all interfaces. Default: `local`. |
+| `--port <port>` | Port of the web UI. Default: `SERVER_PORT`, else `8000`. |
+| `--database-url <url>` | Use this database instead of `jar_<name>`. |
+
+At start, the runner creates the database `jar_<name>` on the Postgres server named in `DATABASE_URL` if it does not exist, applies the migrations, and then starts the parts.
+Settings from `<root>/.jar/.env` override the defaults. The options above override both.
+`--mode remote` has no access control yet. Use it on a trusted network only.
+
 ## How it works
 
 1. `schedule:work` polls Jira every 5 minutes (JQL is a setting). New tickets land in the **Inbox** as `pending`.
