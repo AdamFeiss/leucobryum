@@ -19,26 +19,50 @@ export async function call(command: string, args: Record<string, unknown> = {}):
             return { ...saved, home: '/home/me' } satisfies Overview;
         case 'add_local':
         case 'add_remote': {
-            if (!validName(name)) throw new Error('The name must be 1-40 characters of a-z, 0-9, `-` or `_`.');
-            if (saved.instances.some((i) => i.name === name)) throw new Error(`An instance named \`${name}\` exists already.`);
+            if (!validName(name)) {
+                throw new Error('The name must be 1-40 characters of a-z, 0-9, `-` or `_`.');
+            }
+            if (saved.instances.some((i) => i.name === name)) {
+                throw new Error(`An instance named \`${name}\` exists already.`);
+            }
             if (command === 'add_local') {
-                if (!String(args.root).trim()) throw new Error('Enter a root directory.');
-                saved.instances.push({ name, kind: 'local', root: String(args.root).trim(), port: 20000 + saved.instances.length });
+                if (!String(args.root).trim()) {
+                    throw new Error('Enter a root directory.');
+                }
+                saved.instances.push({
+                    name,
+                    kind: 'local',
+                    root: String(args.root).trim(),
+                    port: 20000 + saved.instances.length,
+                });
             } else {
-                const address = String(args.address).trim().replace(/^http:\/\//, '').replace(/\/$/, '');
-                if (!address || /[\s/]/.test(address)) throw new Error('Enter an address like `192.168.1.5` or `192.168.1.5:8001`.');
-                saved.instances.push({ name, kind: 'remote', address: address.includes(':') ? address : `${address}:8000` });
+                const address = String(args.address)
+                    .trim()
+                    .replace(/^http:\/\//, '')
+                    .replace(/\/$/, '');
+                if (!address || /[\s/]/.test(address)) {
+                    throw new Error('Enter an address like `192.168.1.5` or `192.168.1.5:8001`.');
+                }
+                saved.instances.push({
+                    name,
+                    kind: 'remote',
+                    address: address.includes(':') ? address : `${address}:8000`,
+                });
             }
             return save(saved);
         }
         case 'remove_instance':
             saved.instances = saved.instances.filter((i) => i.name !== name);
-            if (saved.last === name) saved.last = null;
+            if (saved.last === name) {
+                saved.last = null;
+            }
             return save(saved);
         case 'open_instance': {
             await sleep(900);
             // The desktop shell would navigate to the runner here. Names starting with `fail` show the error path.
-            if (name.startsWith('fail')) throw new Error('The runner did not start within 90 s. (mock)');
+            if (name.startsWith('fail')) {
+                throw new Error('The runner did not start within 90 s. (mock)');
+            }
             saved.last = name;
             save(saved);
             throw new Error(`Mock mode: the desktop app would open "${name}" now.`);

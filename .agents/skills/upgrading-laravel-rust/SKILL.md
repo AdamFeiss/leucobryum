@@ -30,8 +30,8 @@ cargo info laravel-rust
 ```
 
 2. Update the `laravel-rust` dependency:
-   - For a patch upgrade within the same `0.x` minor series (for example, `0.1.5` → `0.1.6`), `cargo update -p laravel-rust` is enough.
-   - For a minor or major upgrade across `0.x` series (for example, `0.1` → `0.2`), Cargo's semver rules will **not** cross minor versions automatically—update the `version` requirement in `Cargo.toml` (for example, `version = "0.2"`), preserving the application's existing `features = [...]` and any `default-features` setting, and then update the lockfile:
+    - For a patch upgrade within the same `0.x` minor series (for example, `0.1.5` → `0.1.6`), `cargo update -p laravel-rust` is enough.
+    - For a minor or major upgrade across `0.x` series (for example, `0.1` → `0.2`), Cargo's semver rules will **not** cross minor versions automatically—update the `version` requirement in `Cargo.toml` (for example, `version = "0.2"`), preserving the application's existing `features = [...]` and any `default-features` setting, and then update the lockfile:
 
 ```sh
 cargo update -p laravel-rust
@@ -53,17 +53,17 @@ Locate the bundled documentation directory for the **newly installed** `laravel-
 .agents/skills/writing-laravel-rust-apps/scripts/docs-path.sh
 ```
 
-Read `<docs>/upgrade.md` in full. Always read it *after* bumping `Cargo.toml` and updating `Cargo.lock` so you are reading the new release's upgrade instructions, not the old version's.
+Read `<docs>/upgrade.md` in full. Always read it _after_ bumping `Cargo.toml` and updating `Cargo.lock` so you are reading the new release's upgrade instructions, not the old version's.
 
 ## 4. Apply Applicable Changes in Order
 
 1. Find every version section in `<docs>/upgrade.md` strictly newer than the starting version up through the new version.
 2. Work through those sections **from oldest to newest** so multi-version jumps apply cleanly.
 3. For each item in a section:
-   - Search the application (`src/`, `database/`, `tests/`, `Cargo.toml`) using the item's search patterns.
-   - Apply the migration wherever the codebase uses the changed API. Skip items that do not apply to this application.
-   - Review any behavioral or default changes (such as config or middleware defaults) against `src/app.rs`, `src/config/`, `.env` / `.env.example`, and production settings, and call out anything the user should double-check in deployment environments.
-   - Consult the relevant guide in `<docs>/` if you need full signature or behavior details for a migrated API.
+    - Search the application (`src/`, `database/`, `tests/`, `Cargo.toml`) using the item's search patterns.
+    - Apply the migration wherever the codebase uses the changed API. Skip items that do not apply to this application.
+    - Review any behavioral or default changes (such as config or middleware defaults) against `src/app.rs`, `src/config/`, `.env` / `.env.example`, and production settings, and call out anything the user should double-check in deployment environments.
+    - Consult the relevant guide in `<docs>/` if you need full signature or behavior details for a migrated API.
 4. Check `.agents/skills/` in this repository for any skill examples that reference changed APIs and update them to stay in sync.
 
 ## 5. Verify the Application
@@ -82,6 +82,7 @@ Fix any remaining compilation errors, Clippy warnings, or failing tests caused b
 ## 6. Summarize the Upgrade
 
 Report clearly to the user:
+
 - The version upgraded from and to (`vX.Y.Z` → `vA.B.C`).
 - Each upgrade item that applied to this application and which files were updated.
 - Any behavioral/default changes worth reviewing in `.env` or production config.

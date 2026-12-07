@@ -38,12 +38,12 @@ flowchart LR
     AL & AR -- "push, merge requests (glab)" --> GL
 ```
 
-| Part | Where it runs | Owns |
-| --- | --- | --- |
-| Desktop app | User's machine | List of instances, window. Starts local runners. No secrets. |
-| Runner (`jar:start`) | Local: user's machine. Remote: any host. | Web UI, Jira polling, agent supervisor |
-| Postgres | One shared server per host | One database per instance (`jar_<name>`) |
-| Agents | Same host as their runner | Claude, `glab` and git logins of that host's user |
+| Part                 | Where it runs                            | Owns                                                         |
+| -------------------- | ---------------------------------------- | ------------------------------------------------------------ |
+| Desktop app          | User's machine                           | List of instances, window. Starts local runners. No secrets. |
+| Runner (`jar:start`) | Local: user's machine. Remote: any host. | Web UI, Jira polling, agent supervisor                       |
+| Postgres             | One shared server per host               | One database per instance (`jar_<name>`)                     |
+| Agents               | Same host as their runner                | Claude, `glab` and git logins of that host's user            |
 
 Instance state lives in the instance root: `<root>/.jar/.env` (Jira credentials and other settings), `<root>/.jar/runtime.log` and `<root>/workspaces/` (git worktrees).
 Secrets stay on the host that runs the runner. The desktop app never stores them.
@@ -52,13 +52,13 @@ Secrets stay on the host that runs the runner. The desktop app never stores them
 
     leucobryum jar:start --instance team --root ~/jar/team --mode local --port 8001
 
-| Option | Meaning |
-| --- | --- |
-| `--instance <name>` | Name of the instance (`a-z`, `0-9`, `-`, `_`). It sets the database `jar_<name>`. Needs `--root`. |
-| `--root <dir>` | Root directory of the instance. The runner creates it. |
-| `--mode local\|remote` | `local` listens on `127.0.0.1`. `remote` listens on all interfaces. Default: `local`. |
-| `--port <port>` | Port of the web UI. Default: `SERVER_PORT`, else `8000`. |
-| `--database-url <url>` | Use this database instead of `jar_<name>`. |
+| Option                 | Meaning                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------- |
+| `--instance <name>`    | Name of the instance (`a-z`, `0-9`, `-`, `_`). It sets the database `jar_<name>`. Needs `--root`. |
+| `--root <dir>`         | Root directory of the instance. The runner creates it.                                            |
+| `--mode local\|remote` | `local` listens on `127.0.0.1`. `remote` listens on all interfaces. Default: `local`.             |
+| `--port <port>`        | Port of the web UI. Default: `SERVER_PORT`, else `8000`.                                          |
+| `--database-url <url>` | Use this database instead of `jar_<name>`.                                                        |
 
 At start, the runner creates the database `jar_<name>` on the Postgres server named in `DATABASE_URL` if it does not exist, applies the migrations, and then starts the parts.
 Settings from `<root>/.jar/.env` override the defaults. The options above override both.
@@ -118,14 +118,14 @@ and Jira comments stay plain technical English. A file that is missing is skippe
 
 ## UI development
 
-| Command | What it gives you |
-| --- | --- |
-| `npm run dev:ui` | Both mock servers at once: the runner pages (http://localhost:5174) and the desktop start page (http://localhost:5175). No Rust, no database. |
-| `npm run dev:mock` | Only the runner pages with mock data. |
-| `npm run dev:launcher` | Only the start page of the desktop app. Outside the desktop app its commands are simulated (`launcher/mock.ts`, state in `localStorage`). A name that starts with `fail` shows the error path. |
-| `npm run dev:vite` | Vite for the real server. With `public/hot` present, the Rust server loads its assets from Vite, so pages hot-reload against real data. Stop Vite before you run a production build: it removes `public/hot` on exit. |
-| `npm run mock:check` | Compares the props of the mock server with the real server and lists the differences (see below). |
-| `make dev-ui` in `leucobryum-desktop` | The desktop window with hot reload for the start page and for the runner pages, against a real runner. |
+| Command                                      | What it gives you                                                                                                                                                                                                     |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev:ui`                             | Both mock servers at once: the runner pages (http://localhost:5174) and the desktop start page (http://localhost:5175). No Rust, no database.                                                                         |
+| `npm run dev:mock`                           | Only the runner pages with mock data.                                                                                                                                                                                 |
+| `npm run dev:launcher`                       | Only the start page of the desktop app. Outside the desktop app its commands are simulated (`launcher/mock.ts`, state in `localStorage`). A name that starts with `fail` shows the error path.                        |
+| `npm run dev:vite`                           | Vite for the real server. With `public/hot` present, the Rust server loads its assets from Vite, so pages hot-reload against real data. Stop Vite before you run a production build: it removes `public/hot` on exit. |
+| `npm run mock:check`                         | Compares the props of the mock server with the real server and lists the differences (see below).                                                                                                                     |
+| `make dev-ui` in `leucobryum-desktop` | The desktop window with hot reload for the start page and for the runner pages, against a real runner.                                                                                                                |
 
 ### Mock data
 

@@ -17,18 +17,18 @@ Locate the docs directory for this project:
 
 Start with `<docs>/documentation.md` for the full table of contents, or open the guide you need directly:
 
-| Topic | Guide |
-| --- | --- |
-| App layout, config, prelude | `structure.md`, `configuration.md`, `prelude.md` |
-| Routing, handlers, middleware, requests, responses | `routing.md`, `handlers.md`, `middleware.md`, `requests.md`, `responses.md`, `urls.md` |
-| Validation & errors | `validation.md`, `errors.md` |
-| Models, relationships, factories, queries, migrations | `models.md`, `model-relationships.md`, `factories.md`, `queries.md`, `migrations.md`, `pagination.md` |
-| Auth, authorization, verification, passwords | `authentication.md`, `authorization.md`, `verification.md`, `passwords.md` |
-| Queues, events, mail, notifications, scheduling, workflows | `queues.md`, `events.md`, `mail.md`, `notifications.md`, `scheduling.md`, `workflows.md` |
-| Cache, session, storage, HTTP client, rate limiting | `cache.md`, `session.md`, `filesystem.md`, `http-client.md`, `rate-limiting.md` |
-| Inertia, views, head metadata | `inertia.md`, `views.md`, `head.md` |
-| Time, strings, console commands | `time.md`, `strings.md`, `console.md` |
-| Testing | `testing.md` |
+| Topic                                                      | Guide                                                                                                 |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| App layout, config, prelude                                | `structure.md`, `configuration.md`, `prelude.md`                                                      |
+| Routing, handlers, middleware, requests, responses         | `routing.md`, `handlers.md`, `middleware.md`, `requests.md`, `responses.md`, `urls.md`                |
+| Validation & errors                                        | `validation.md`, `errors.md`                                                                          |
+| Models, relationships, factories, queries, migrations      | `models.md`, `model-relationships.md`, `factories.md`, `queries.md`, `migrations.md`, `pagination.md` |
+| Auth, authorization, verification, passwords               | `authentication.md`, `authorization.md`, `verification.md`, `passwords.md`                            |
+| Queues, events, mail, notifications, scheduling, workflows | `queues.md`, `events.md`, `mail.md`, `notifications.md`, `scheduling.md`, `workflows.md`              |
+| Cache, session, storage, HTTP client, rate limiting        | `cache.md`, `session.md`, `filesystem.md`, `http-client.md`, `rate-limiting.md`                       |
+| Inertia, views, head metadata                              | `inertia.md`, `views.md`, `head.md`                                                                   |
+| Time, strings, console commands                            | `time.md`, `strings.md`, `console.md`                                                                 |
+| Testing                                                    | `testing.md`                                                                                          |
 
 ## 2. Code Philosophy & File Organization
 
@@ -40,31 +40,31 @@ Write idiomatic Rust guided by Laravel's emphasis on clarity and developer ergon
 - Extract a helper function or method when its name clarifies the caller, isolates a meaningful policy or decision, removes real duplication, or marks a distinct boundary. Do not extract mechanically to hit a line limit, and keep ordered steps together when splitting them would hide sequencing or force passing a bundle of intermediate state—ask whether the caller becomes a clearer explanation or merely shorter.
 - Prefer direct model queries, concrete types, and visible control flow over speculative abstractions. Use early-return guards and `?` to keep the main path flat, keep explicit `match`/`if` branches when they read clearer than dense expressions, and avoid repository traits or manager wrappers unless there is a real, immediate need.
 - Use single blank lines like paragraphs to separate logical phases (setup, guards, main work, final return), keeping tightly related lines together and avoiding blank lines immediately inside blocks.
-- Use comments sparingly—almost never. Let clear names and small functions explain the code; never write comments that narrate what a block does. When a rare `//` implementation comment is genuinely warranted for a non-obvious *why* (such as an external API quirk or subtle invariant), prefer a concise single line ending with `...`.
+- Use comments sparingly—almost never. Let clear names and small functions explain the code; never write comments that narrate what a block does. When a rare `//` implementation comment is genuinely warranted for a non-obvious _why_ (such as an external API quirk or subtle invariant), prefer a concise single line ending with `...`.
 - Be disciplined about creating new folders and files—split a module when it holds distinct responsibilities, not when it crosses a line count, and remember Rust doesn't require one type per file:
-  - Keep a model, its model-specific enums, its authorization policy, and its factory together in the same model file (e.g., `src/models/post.rs`), ordered top-down as model, then policy, then factory.
-  - Group related events by domain in a single file; if an app only has a handful of events or listeners, keeping them in one `events` or `listeners` file is completely fine. Split into domain files only when a file actually grows large.
-  - Stick to the skeleton's directory structure and organize neatly by domain; don't create unsolicited documentation files.
+    - Keep a model, its model-specific enums, its authorization policy, and its factory together in the same model file (e.g., `src/models/post.rs`), ordered top-down as model, then policy, then factory.
+    - Group related events by domain in a single file; if an app only has a handful of events or listeners, keeping them in one `events` or `listeners` file is completely fine. Split into domain files only when a file actually grows large.
+    - Stick to the skeleton's directory structure and organize neatly by domain; don't create unsolicited documentation files.
 
 ### Where Things Live
 
-| Thing | Location |
-| --- | --- |
-| Routes & rate limiters | `src/routes/` (`web.rs`, `api.rs`, `channels.rs`), or `src/app.rs` for global rate limiters |
-| Resource handlers | `src/http/handlers/` |
-| Reusable HTTP middleware | `src/http/middleware/` |
-| Custom validation rules | Inline in the handler file if used once; `src/rules.rs` or `src/rules/` if reused |
-| Models, factories & policies | `src/models/` (keep each model's factory, enums, and policy in the model's file) |
-| Reusable domain actions | `src/actions/` (group by domain as it grows, e.g., `src/actions/billing/`) |
-| Queued jobs & job middleware | `src/jobs/` |
-| Workflows | `src/workflows/` |
-| Mailables | `src/mail/` |
-| Notifications | `src/notifications.rs` (or `src/notifications/` if many) |
-| Events & listeners | `src/events/` and `src/listeners/` |
-| Feature flags | `src/features.rs` |
-| Console commands & schedule | `src/console/` (`src/console/mod.rs` for the schedule) |
-| Container services & API clients | `src/services/` |
-| Shared value objects, enums, custom errors & custom drivers | `src/support/` (organized by domain when needed, e.g., `src/support/billing/`) |
+| Thing                                                       | Location                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Routes & rate limiters                                      | `src/routes/` (`web.rs`, `api.rs`, `channels.rs`), or `src/app.rs` for global rate limiters |
+| Resource handlers                                           | `src/http/handlers/`                                                                        |
+| Reusable HTTP middleware                                    | `src/http/middleware/`                                                                      |
+| Custom validation rules                                     | Inline in the handler file if used once; `src/rules.rs` or `src/rules/` if reused           |
+| Models, factories & policies                                | `src/models/` (keep each model's factory, enums, and policy in the model's file)            |
+| Reusable domain actions                                     | `src/actions/` (group by domain as it grows, e.g., `src/actions/billing/`)                  |
+| Queued jobs & job middleware                                | `src/jobs/`                                                                                 |
+| Workflows                                                   | `src/workflows/`                                                                            |
+| Mailables                                                   | `src/mail/`                                                                                 |
+| Notifications                                               | `src/notifications.rs` (or `src/notifications/` if many)                                    |
+| Events & listeners                                          | `src/events/` and `src/listeners/`                                                          |
+| Feature flags                                               | `src/features.rs`                                                                           |
+| Console commands & schedule                                 | `src/console/` (`src/console/mod.rs` for the schedule)                                      |
+| Container services & API clients                            | `src/services/`                                                                             |
+| Shared value objects, enums, custom errors & custom drivers | `src/support/` (organized by domain when needed, e.g., `src/support/billing/`)              |
 
 ## 3. Resource-Oriented, Lean Handlers
 

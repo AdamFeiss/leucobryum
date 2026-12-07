@@ -33,7 +33,9 @@ export function mockInertia(): Plugin {
                     res.setHeader('Location', '/');
                     return res.end();
                 }
-                if (PASS.test(url.pathname)) return next();
+                if (PASS.test(url.pathname)) {
+                    return next();
+                }
 
                 const inertia = req.headers['x-inertia'] === 'true';
                 const method = req.method ?? 'GET';
@@ -50,11 +52,20 @@ export function mockInertia(): Plugin {
                     let props = { ...reply.props, errors };
                     errors = {};
                     // Partial reloads only get the props they ask for.
-                    const only = String(req.headers['x-inertia-partial-data'] ?? '').split(',').filter(Boolean);
+                    const only = String(req.headers['x-inertia-partial-data'] ?? '')
+                        .split(',')
+                        .filter(Boolean);
                     if (inertia && only.length && req.headers['x-inertia-partial-component'] === reply.component) {
-                        props = Object.fromEntries(Object.entries(props).filter(([k]) => only.includes(k) || k === 'errors')) as typeof props;
+                        props = Object.fromEntries(
+                            Object.entries(props).filter(([k]) => only.includes(k) || k === 'errors'),
+                        ) as typeof props;
                     }
-                    const page = { component: reply.component, props, url: url.pathname + url.search, version: VERSION };
+                    const page = {
+                        component: reply.component,
+                        props,
+                        url: url.pathname + url.search,
+                        version: VERSION,
+                    };
                     if (inertia) {
                         res.setHeader('Content-Type', 'application/json');
                         res.setHeader('X-Inertia', 'true');
@@ -80,7 +91,9 @@ export function mockInertia(): Plugin {
                     res.statusCode = 404;
                     return res.end('Not found');
                 }
-                if (reply.errors) errors = reply.errors;
+                if (reply.errors) {
+                    errors = reply.errors;
+                }
                 res.statusCode = 303;
                 res.setHeader('Location', reply.redirect ?? '/');
                 res.end();

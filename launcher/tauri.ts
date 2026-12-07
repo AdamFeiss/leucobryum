@@ -1,5 +1,7 @@
 /** The commands of the desktop shell (leucobryum-desktop). */
-export type Instance = { name: string } & ({ kind: 'local'; root: string; port: number } | { kind: 'remote'; address: string });
+export type Instance = { name: string } & (
+    { kind: 'local'; root: string; port: number } | { kind: 'remote'; address: string }
+);
 
 export type Overview = { instances: Instance[]; last: string | null; home: string | null };
 
@@ -10,8 +12,12 @@ const tauri = () => (window as unknown as { __TAURI__?: { core: { invoke: Invoke
 /** The desktop shell's commands. In the browser dev server they are simulated by `./mock`. */
 async function call(command: string, args?: Record<string, unknown>): Promise<unknown> {
     const shell = tauri();
-    if (shell) return shell.core.invoke(command, args);
-    if (import.meta.env.DEV) return (await import('./mock')).call(command, args);
+    if (shell) {
+        return shell.core.invoke(command, args);
+    }
+    if (import.meta.env.DEV) {
+        return (await import('./mock')).call(command, args);
+    }
     throw new Error('This page runs inside the desktop app.');
 }
 

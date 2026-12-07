@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { Link, router } from '@inertiajs/vue3';
-import { computed, onBeforeUnmount, onMounted } from 'vue';
 import BranchLink from '@/components/BranchLink.vue';
 import FilterBar from '@/components/FilterBar.vue';
 import SystemMonitor from '@/components/monitor/SystemMonitor.vue';
@@ -9,6 +7,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { ago } from '@/lib/time';
 import type { Run } from '@/types';
+import { Link, router } from '@inertiajs/vue3';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 
 defineOptions({ layout: AppLayout });
 const props = defineProps<{
@@ -49,7 +49,11 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
     <main class="mx-auto max-w-[1800px] p-6">
         <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
             <section class="min-w-0 space-y-4">
-                <Link v-if="pending > 0" href="/inbox" class="block rounded border p-3 text-sm underline">
+                <Link
+                    v-if="pending > 0"
+                    href="/inbox"
+                    class="block rounded border p-3 text-sm underline"
+                >
                     {{ pending }} ticket(s) waiting in the inbox
                 </Link>
 
@@ -58,23 +62,37 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
                     param="state"
                     :value="filters.state ?? ''"
                     :options="states"
-                    all-label="All states"
+                    allLabel="All states"
                     placeholder="Search runs: ticket key, summary, prompt, branch"
                     :summary="filtered ? `${runs.length} of ${total}` : undefined"
                 />
 
-                <p v-if="runs.length === 0 && filtered" class="text-muted-foreground text-sm">
+                <p
+                    v-if="runs.length === 0 && filtered"
+                    class="text-muted-foreground text-sm"
+                >
                     No run matches this filter.
                 </p>
-                <p v-else-if="runs.length === 0" class="text-muted-foreground text-sm">
+                <p
+                    v-else-if="runs.length === 0"
+                    class="text-muted-foreground text-sm"
+                >
                     No runs yet. Approve a ticket in the inbox or start a new run.
                 </p>
 
                 <div class="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
-                    <Card v-for="run in runs" :key="run.id" class="gap-0 py-0" :class="needsYou(run) ? 'border-primary' : ''">
+                    <Card
+                        v-for="run in runs"
+                        :key="run.id"
+                        class="gap-0 py-0"
+                        :class="needsYou(run) ? 'border-primary' : ''"
+                    >
                         <CardContent class="flex h-full flex-col gap-2 p-3">
                             <div class="flex items-start justify-between gap-2">
-                                <Link :href="`/runs/${run.id}`" class="font-medium underline">
+                                <Link
+                                    :href="`/runs/${run.id}`"
+                                    class="font-medium underline"
+                                >
                                     {{ run.ticket?.jira_key ?? `Run #${run.id}` }}
                                 </Link>
                                 <StateBadge
@@ -85,7 +103,11 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
                                 />
                             </div>
                             <p class="line-clamp-2 text-sm">{{ run.ticket?.summary ?? run.prompt }}</p>
-                            <BranchLink v-if="run.branch" :run-id="run.id" :branch="run.branch" />
+                            <BranchLink
+                                v-if="run.branch"
+                                :runId="run.id"
+                                :branch="run.branch"
+                            />
                             <p class="text-muted-foreground mt-auto flex flex-wrap gap-x-3 text-xs">
                                 <span>${{ run.cost_usd.toFixed(2) }}</span>
                                 <span v-if="run.triage?.repo">{{ run.triage.repo }}</span>

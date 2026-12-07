@@ -17,7 +17,11 @@ export interface Reply {
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
 const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const matches = (fields: unknown[], q: string | null) =>
-    !q || q.toLowerCase().split(/\s+/).every((term) => fields.some((f) => lower(f).includes(term)));
+    !q ||
+    q
+        .toLowerCase()
+        .split(/\s+/)
+        .every((term) => fields.some((f) => lower(f).includes(term)));
 
 const ACTIVE = ['triaging', 'preparing', 'running', 'finalizing'];
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -41,12 +45,24 @@ function monitor() {
     history.mem = wiggle(history.mem, 3);
     history.cores = history.cores.map((c) => wiggle(c, 40));
     const proc = (pid: number, name: string, kind: string, run_id: number | null, cpu: number, mem_mb: number) => ({
-        pid, name, cmd: name, kind, run_id, cpu: +(cpu * Math.random()).toFixed(1), mem_mb, threads: 8,
+        pid,
+        name,
+        cmd: name,
+        kind,
+        run_id,
+        cpu: +(cpu * Math.random()).toFixed(1),
+        mem_mb,
+        threads: 8,
     });
     return {
         cpu: history.cpu,
         cores: history.cores,
-        memory: { total_mb: 32768, used_mb: Math.round((history.mem / 100) * 32768), swap_total_mb: 8192, swap_used_mb: 1024 },
+        memory: {
+            total_mb: 32768,
+            used_mb: Math.round((history.mem / 100) * 32768),
+            swap_total_mb: 8192,
+            swap_used_mb: 1024,
+        },
         load: [1.2, 0.9, 0.7],
         uptime_seconds: 3 * 86400 + 4 * 3600,
         processes: [
@@ -64,7 +80,9 @@ function monitor() {
 }
 
 export function get(path: string, query: URLSearchParams): Reply {
-    if (path === '/api/monitor') return { json: monitor() };
+    if (path === '/api/monitor') {
+        return { json: monitor() };
+    }
     if (path === '/') {
         const q = clean(query.get('q'));
         const stateFilter = query.get('state') && FILTERS[query.get('state')!] ? query.get('state')! : null;
@@ -73,7 +91,10 @@ export function get(path: string, query: URLSearchParams): Reply {
         const counts = Object.fromEntries(Object.entries(FILTERS).map(([name, f]) => [name, byText.filter(f).length]));
         const runs = byText.filter((r) => !stateFilter || FILTERS[stateFilter](r));
         const pending = state.tickets.filter((t) => t.inbox_state === 'pending').length;
-        return { component: 'Dashboard', props: { runs, pending, filters: { q, state: stateFilter }, counts, total: byText.length } };
+        return {
+            component: 'Dashboard',
+            props: { runs, pending, filters: { q, state: stateFilter }, counts, total: byText.length },
+        };
     }
     if (path === '/inbox') {
         const q = clean(query.get('q'));
@@ -85,27 +106,47 @@ export function get(path: string, query: URLSearchParams): Reply {
             .filter((t) => matches([t.jira_key, t.summary, t.description, t.assignee], q));
         return { component: 'Inbox', props: { tickets, filters: { q, status }, statuses, total: all.length } };
     }
-    if (path === '/runs/new') return { component: 'Runs/New', props: {} };
+    if (path === '/runs/new') {
+        return { component: 'Runs/New', props: {} };
+    }
     if (path === '/logs') {
         const q = clean(query.get('q'));
         const source = clean(query.get('source'));
         const LEVELS = ['trace', 'debug', 'info', 'warn', 'error'];
         const level = LEVELS.includes(query.get('level') ?? '') ? query.get('level')! : 'info';
         const sources = [...new Set(state.logs.map((l) => l.source))].sort();
-        const counts = Object.fromEntries(LEVELS.map((name) => [name, state.logs.filter((l) => l.level === name).length]));
+        const counts = Object.fromEntries(
+            LEVELS.map((name) => [name, state.logs.filter((l) => l.level === name).length]),
+        );
         const lines = state.logs
             .filter((l) => LEVELS.indexOf(l.level) >= LEVELS.indexOf(level))
             .filter((l) => (!source || l.source === source) && matches([l.text, l.target], q))
             .slice(-500);
         return { component: 'Logs', props: { lines, sources, counts, filters: { q, source, level } } };
     }
-    if (path === '/gallery') return { component: 'Gallery', props: {} };
-    if (path === '/settings') return { component: 'Settings', props: { settings: state.settings } };
+    if (path === '/gallery') {
+        return { component: 'Gallery', props: {} };
+    }
+    if (path === '/settings') {
+        return { component: 'Settings', props: { settings: state.settings } };
+    }
     const m = /^\/runs\/(\d+)$/.exec(path);
     if (m) {
         const data = find(m[1]);
-        if (!data) return { notFound: true };
-        return { component: 'Runs/Show', props: { run: data.run, ticket: data.run.ticket ?? null, tasks: data.tasks, events: data.events, inputs: data.inputs, diff_stat: data.diff_stat } };
+        if (!data) {
+            return { notFound: true };
+        }
+        return {
+            component: 'Runs/Show',
+            props: {
+                run: data.run,
+                ticket: data.run.ticket ?? null,
+                tasks: data.tasks,
+                events: data.events,
+                inputs: data.inputs,
+                diff_stat: data.diff_stat,
+            },
+        };
     }
     return { notFound: true };
 }
@@ -120,8 +161,9 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
     if (path === '/inbox/dismiss' || path === '/inbox/start') {
         const ids: number[] = body.ids ?? [];
         const picked = state.tickets.filter((t) => ids.includes(t.id) && t.inbox_state === 'pending');
-        if (path === '/inbox/dismiss') picked.forEach((t) => (t.inbox_state = 'dismissed'));
-        else {
+        if (path === '/inbox/dismiss') {
+            picked.forEach((t) => (t.inbox_state = 'dismissed'));
+        } else {
             const groups = body.combined && picked.length > 1 ? [picked] : picked.map((t) => [t]);
             for (const group of groups) {
                 const id = state.nextId++;
@@ -133,7 +175,9 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
     }
     if ((m = /^\/inbox\/(\d+)\/(approve|dismiss)$/.exec(path))) {
         const ticket = state.tickets.find((t) => String(t.id) === m![1]);
-        if (!ticket) return { notFound: true };
+        if (!ticket) {
+            return { notFound: true };
+        }
         ticket.inbox_state = m[2] === 'approve' ? 'approved' : 'dismissed';
         if (m[2] === 'approve') {
             const id = state.nextId++;
@@ -142,7 +186,9 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         return { redirect: back };
     }
     if (path === '/runs') {
-        if (!clean(body.prompt)) return { redirect: back, errors: { prompt: 'The prompt field is required.' } };
+        if (!clean(body.prompt)) {
+            return { redirect: back, errors: { prompt: 'The prompt field is required.' } };
+        }
         const id = state.nextId++;
         const data = runFor(id, null);
         data.run.prompt = body.prompt;
@@ -151,41 +197,73 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
     }
     if ((m = /^\/runs\/(\d+)\/(pause|resume|cancel|retry|push|editor)$/.exec(path))) {
         const data = find(m[1]);
-        if (!data) return { notFound: true };
+        if (!data) {
+            return { notFound: true };
+        }
         const r = data.run;
-        if (m[2] === 'pause' && !TERMINAL.includes(r.state)) Object.assign(r, { state: 'paused', desired_state: 'pause' });
-        if (m[2] === 'resume' && r.state === 'paused') Object.assign(r, { state: 'running', desired_state: 'run' });
-        if (m[2] === 'cancel' && !TERMINAL.includes(r.state)) Object.assign(r, { state: 'cancelled', desired_state: 'cancel', finished_at: new Date().toISOString() });
-        if (m[2] === 'retry' && r.state === 'failed') Object.assign(r, { state: 'approved', desired_state: 'run', error: null });
-        if (m[2] === 'editor') pushNote(data, 'workspace', `Opened /home/me/gitlab/invoicehub on \`${r.branch}\` in the editor.`);
-        if (m[2] === 'push') pushNote(data, 'push', 'Pushed. MR: https://gitlab.example/mr/999');
+        if (m[2] === 'pause' && !TERMINAL.includes(r.state)) {
+            Object.assign(r, { state: 'paused', desired_state: 'pause' });
+        }
+        if (m[2] === 'resume' && r.state === 'paused') {
+            Object.assign(r, { state: 'running', desired_state: 'run' });
+        }
+        if (m[2] === 'cancel' && !TERMINAL.includes(r.state)) {
+            Object.assign(r, { state: 'cancelled', desired_state: 'cancel', finished_at: new Date().toISOString() });
+        }
+        if (m[2] === 'retry' && r.state === 'failed') {
+            Object.assign(r, { state: 'approved', desired_state: 'run', error: null });
+        }
+        if (m[2] === 'editor') {
+            pushNote(data, 'workspace', `Opened /home/me/gitlab/invoicehub on \`${r.branch}\` in the editor.`);
+        }
+        if (m[2] === 'push') {
+            pushNote(data, 'push', 'Pushed. MR: https://gitlab.example/mr/999');
+        }
         return { redirect: back };
     }
     if ((m = /^\/runs\/(\d+)\/permissions\/answer$/.exec(path))) {
         const data = find(m[1]);
-        if (!data) return { notFound: true };
-        data.inputs.filter((i) => i.kind === 'permission' && i.answer === null).forEach((i) => (i.answer = String(body.answer)));
-        if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) data.run.state = 'running';
+        if (!data) {
+            return { notFound: true };
+        }
+        data.inputs
+            .filter((i) => i.kind === 'permission' && i.answer === null)
+            .forEach((i) => (i.answer = String(body.answer)));
+        if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) {
+            data.run.state = 'running';
+        }
         return { redirect: back };
     }
     if ((m = /^\/runs\/(\d+)\/inputs\/(\d+)\/answer$/.exec(path))) {
         const data = find(m[1]);
         const input = data?.inputs.find((i) => String(i.id) === m![2]);
-        if (!data || !input) return { notFound: true };
+        if (!data || !input) {
+            return { notFound: true };
+        }
         input.answer ??= String(body.answer ?? '');
         if (input.answer === 'allow_always') {
             const tool = /^Allow (\S+?)\? /.exec(input.question)?.[1];
-            data.inputs.filter((i) => i.answer === null && tool && i.question.startsWith(`Allow ${tool}? `)).forEach((i) => (i.answer = 'allow'));
+            data.inputs
+                .filter((i) => i.answer === null && tool && i.question.startsWith(`Allow ${tool}? `))
+                .forEach((i) => (i.answer = 'allow'));
         }
         // Back to running once nothing is open any more, like the real server.
-        if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) data.run.state = 'running';
+        if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) {
+            data.run.state = 'running';
+        }
         return { redirect: back };
     }
     if (path === '/settings') {
         const errors: Record<string, string> = {};
-        if (!clean(body.jql)) errors.jql = 'The jql field is required.';
-        if (!(Number(body.max_concurrent) >= 1)) errors.max_concurrent = 'The max concurrent field must be at least 1.';
-        if (Object.keys(errors).length) return { redirect: back, errors };
+        if (!clean(body.jql)) {
+            errors.jql = 'The jql field is required.';
+        }
+        if (!(Number(body.max_concurrent) >= 1)) {
+            errors.max_concurrent = 'The max concurrent field must be at least 1.';
+        }
+        if (Object.keys(errors).length) {
+            return { redirect: back, errors };
+        }
         Object.assign(state.settings, body);
         return { redirect: back };
     }
@@ -195,30 +273,75 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
 function runFor(id: number, ticket: ReturnType<typeof makeTicket> | null): RunData {
     return {
         run: {
-            id, ticket_id: ticket?.id ?? null, ticket, prompt: ticket ? `Jira ticket ${ticket.jira_key}: ${ticket.summary}` : '', state: 'approved',
-            desired_state: 'run', stalled: false, session_id: null, triage: null, worktree_path: null, branch: null, container_name: null,
-            db_name: null, input_tokens: 0, output_tokens: 0, cost_usd: 0, error: null, started_at: null, last_event_at: null,
-            finished_at: null, result: null, existing: null,
+            id,
+            ticket_id: ticket?.id ?? null,
+            ticket,
+            prompt: ticket ? `Jira ticket ${ticket.jira_key}: ${ticket.summary}` : '',
+            state: 'approved',
+            desired_state: 'run',
+            stalled: false,
+            session_id: null,
+            triage: null,
+            worktree_path: null,
+            branch: null,
+            container_name: null,
+            db_name: null,
+            input_tokens: 0,
+            output_tokens: 0,
+            cost_usd: 0,
+            error: null,
+            started_at: null,
+            last_event_at: null,
+            finished_at: null,
+            result: null,
+            existing: null,
         },
-        tasks: [], events: [], inputs: [], diff_stat: null,
+        tasks: [],
+        events: [],
+        inputs: [],
+        diff_stat: null,
     };
 }
 
 function pushNote(data: RunData, kind: string, text: string) {
-    data.events.push({ id: Date.now(), seq: data.events.length + 1, kind: `runner.${kind}`, payload: { text }, created_at: new Date().toISOString() });
+    data.events.push({
+        id: Date.now(),
+        seq: data.events.length + 1,
+        kind: `runner.${kind}`,
+        payload: { text },
+        created_at: new Date().toISOString(),
+    });
 }
 
 /** Makes the UI look alive: running runs produce events, the log grows, queued runs start. */
 export function tick() {
     for (const data of state.runs) {
         const r = data.run;
-        if (r.state === 'approved') Object.assign(r, { state: 'running', started_at: new Date().toISOString() });
+        if (r.state === 'approved') {
+            Object.assign(r, { state: 'running', started_at: new Date().toISOString() });
+        }
         if (r.state === 'running' && !r.stalled) {
             pushNote(data, 'progress', `Working… step ${data.events.length + 1}`);
             Object.assign(r, { last_event_at: new Date().toISOString(), cost_usd: +(r.cost_usd + 0.01).toFixed(2) });
-            state.logs.push({ ts: Date.now(), source: 'agents', level: 'debug', target: 'app::agents::supervisor', text: `Agent event run=${r.id} kind=assistant` });
+            state.logs.push({
+                ts: Date.now(),
+                source: 'agents',
+                level: 'debug',
+                target: 'app::agents::supervisor',
+                text: `Agent event run=${r.id} kind=assistant`,
+            });
         }
     }
-    if (Math.random() < 0.3) state.logs.push({ ts: Date.now(), source: 'web', level: 'debug', target: 'laravel::request', text: 'GET / 200 3ms status=200' });
-    if (state.logs.length > 2000) state.logs.splice(0, state.logs.length - 2000);
+    if (Math.random() < 0.3) {
+        state.logs.push({
+            ts: Date.now(),
+            source: 'web',
+            level: 'debug',
+            target: 'laravel::request',
+            text: 'GET / 200 3ms status=200',
+        });
+    }
+    if (state.logs.length > 2000) {
+        state.logs.splice(0, state.logs.length - 2000);
+    }
 }

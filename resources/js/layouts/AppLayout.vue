@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { Button } from '@/components/ui/button';
+import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
 import { Link, usePage } from '@inertiajs/vue3';
 import { Monitor, Moon, Sun } from '@lucide/vue';
 import { computed, ref } from 'vue';
-import { Button } from '@/components/ui/button';
-import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
 
 const page = usePage();
 const links = [
@@ -37,7 +37,13 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
                 >
                     {{ link.label }}
                 </Link>
-                <Button variant="ghost" size="icon" class="ml-auto" :title="`Theme: ${theme}`" @click="cycle">
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    class="ml-auto"
+                    :title="`Theme: ${theme}`"
+                    @click="cycle"
+                >
                     <component :is="icon" />
                 </Button>
             </div>

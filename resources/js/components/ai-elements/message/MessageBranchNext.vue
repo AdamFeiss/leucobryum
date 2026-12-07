@@ -1,23 +1,23 @@
 <script setup lang="ts">
-import { ChevronRightIcon } from '@lucide/vue'
-import { Button } from '@/components/ui/button'
-import { useMessageBranchContext } from './context'
+import { Button } from '@/components/ui/button';
+import { ChevronRightIcon } from '@lucide/vue';
+import { useMessageBranchContext } from './context';
 
-const { goToNext, totalBranches } = useMessageBranchContext()
+const { goToNext, totalBranches } = useMessageBranchContext();
 </script>
 
 <template>
-  <Button
-    aria-label="Next branch"
-    :disabled="totalBranches <= 1"
-    size="icon-sm"
-    type="button"
-    variant="ghost"
-    v-bind="$attrs"
-    @click="goToNext"
-  >
-    <slot>
-      <ChevronRightIcon :size="14" />
-    </slot>
-  </Button>
+    <Button
+        aria-label="Next branch"
+        :disabled="totalBranches <= 1"
+        size="icon-sm"
+        type="button"
+        variant="ghost"
+        v-bind="$attrs"
+        @click="goToNext"
+    >
+        <slot>
+            <ChevronRightIcon :size="14" />
+        </slot>
+    </Button>
 </template>

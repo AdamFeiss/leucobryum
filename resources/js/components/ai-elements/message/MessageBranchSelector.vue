@@ -1,23 +1,23 @@
 <script setup lang="ts">
-import type { UIMessage } from 'ai'
-import { ButtonGroup } from '@/components/ui/button-group'
-import { useMessageBranchContext } from './context'
+import { ButtonGroup } from '@/components/ui/button-group';
+import type { UIMessage } from 'ai';
+import { useMessageBranchContext } from './context';
 
 interface Props {
-  from: UIMessage['role']
+    from: UIMessage['role'];
 }
-defineProps<Props>()
+defineProps<Props>();
 
-const { totalBranches } = useMessageBranchContext()
+const { totalBranches } = useMessageBranchContext();
 </script>
 
 <template>
-  <ButtonGroup
-    v-if="totalBranches > 1"
-    class="[&>*:not(:first-child)]:rounded-l-md [&>*:not(:last-child)]:rounded-r-md"
-    orientation="horizontal"
-    v-bind="$attrs"
-  >
-    <slot />
-  </ButtonGroup>
+    <ButtonGroup
+        v-if="totalBranches > 1"
+        class="[&>*:not(:first-child)]:rounded-l-md [&>*:not(:last-child)]:rounded-r-md"
+        orientation="horizontal"
+        v-bind="$attrs"
+    >
+        <slot />
+    </ButtonGroup>
 </template>

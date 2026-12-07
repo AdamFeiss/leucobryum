@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { router } from '@inertiajs/vue3';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import AppLayout from '@/layouts/AppLayout.vue';
+import { router } from '@inertiajs/vue3';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 interface Entry {
     ts: number;
@@ -64,7 +64,10 @@ onBeforeUnmount(() => {
 });
 
 const scroll = () => nextTick(() => box.value && (box.value.scrollTop = box.value.scrollHeight));
-watch(() => props.lines, () => follow.value && scroll());
+watch(
+    () => props.lines,
+    () => follow.value && scroll(),
+);
 watch(follow, (on) => on && scroll());
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour12: false });
@@ -92,45 +95,108 @@ const empty = computed(() => props.lines.length === 0);
     <main class="mx-auto max-w-screen-2xl space-y-4 p-6">
         <header class="flex flex-wrap items-center gap-2">
             <h1 class="mr-2 text-xl font-semibold">Logs</h1>
-            <Input v-model="text" type="search" placeholder="Search the output" class="min-w-64 flex-1" aria-label="Search" />
+            <Input
+                v-model="text"
+                type="search"
+                placeholder="Search the output"
+                class="min-w-64 flex-1"
+                aria-label="Search"
+            />
             <Select v-model="source">
-                <SelectTrigger class="w-44" aria-label="Source"><SelectValue placeholder="All sources" /></SelectTrigger>
+                <SelectTrigger
+                    class="w-44"
+                    aria-label="Source"
+                >
+                    <SelectValue placeholder="All sources" />
+                </SelectTrigger>
                 <SelectContent>
                     <SelectItem :value="ALL">All sources</SelectItem>
-                    <SelectItem v-for="name in sources" :key="name" :value="name">{{ name }}</SelectItem>
+                    <SelectItem
+                        v-for="name in sources"
+                        :key="name"
+                        :value="name"
+                    >
+                        {{ name }}
+                    </SelectItem>
                 </SelectContent>
             </Select>
             <Select v-model="level">
-                <SelectTrigger class="w-48" aria-label="Level"><SelectValue /></SelectTrigger>
+                <SelectTrigger
+                    class="w-48"
+                    aria-label="Level"
+                >
+                    <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                    <SelectItem v-for="[value, label] in levels" :key="value" :value="value">{{ label }}</SelectItem>
+                    <SelectItem
+                        v-for="[value, label] in levels"
+                        :key="value"
+                        :value="value"
+                    >
+                        {{ label }}
+                    </SelectItem>
                 </SelectContent>
             </Select>
-            <Button :variant="follow ? 'default' : 'outline'" size="sm" @click="follow = !follow">
+            <Button
+                :variant="follow ? 'default' : 'outline'"
+                size="sm"
+                @click="follow = !follow"
+            >
                 {{ follow ? 'Following' : 'Paused' }}
             </Button>
         </header>
 
         <p class="text-muted-foreground text-xs">
-            <span v-for="name in ['error', 'warn', 'info', 'debug']" :key="name" class="mr-3">
+            <span
+                v-for="name in ['error', 'warn', 'info', 'debug']"
+                :key="name"
+                class="mr-3"
+            >
                 {{ counts[name] ?? 0 }} {{ name }}
             </span>
         </p>
 
         <Card>
             <CardContent class="p-0">
-                <div ref="box" class="max-h-[70vh] min-h-48 overflow-auto p-3 font-mono text-xs leading-5">
-                    <p v-if="empty" class="text-muted-foreground font-sans text-sm">
-                        No output yet. <code>jar:start</code> collects the output of the web server, the scheduler and the
-                        supervisor here.
+                <div
+                    ref="box"
+                    class="max-h-[70vh] min-h-48 overflow-auto p-3 font-mono text-xs leading-5"
+                >
+                    <p
+                        v-if="empty"
+                        class="text-muted-foreground font-sans text-sm"
+                    >
+                        No output yet.
+                        <code>jar:start</code>
+                        collects the output of the web server, the scheduler and the supervisor here.
                     </p>
-                    <div v-for="(line, i) in lines" :key="i" class="flex gap-2 whitespace-pre-wrap rounded px-1" :class="rowClass(line)">
+                    <div
+                        v-for="(line, i) in lines"
+                        :key="i"
+                        class="flex gap-2 whitespace-pre-wrap rounded px-1"
+                        :class="rowClass(line)"
+                    >
                         <span class="text-muted-foreground shrink-0">{{ time(line.ts) }}</span>
-                        <span class="w-12 shrink-0 uppercase" :class="levelClass[line.level]">{{ line.level }}</span>
-                        <span class="w-16 shrink-0" :class="color(line.source)">{{ line.source }}</span>
+                        <span
+                            class="w-12 shrink-0 uppercase"
+                            :class="levelClass[line.level]"
+                        >
+                            {{ line.level }}
+                        </span>
+                        <span
+                            class="w-16 shrink-0"
+                            :class="color(line.source)"
+                        >
+                            {{ line.source }}
+                        </span>
                         <span class="min-w-0 break-all">
                             {{ line.text }}
-                            <span v-if="line.target" class="text-muted-foreground"> · {{ shortTarget(line.target) }}</span>
+                            <span
+                                v-if="line.target"
+                                class="text-muted-foreground"
+                            >
+                                · {{ shortTarget(line.target) }}
+                            </span>
                         </span>
                     </div>
                 </div>

@@ -1,5 +1,5 @@
-import { createApp } from 'vue';
 import { initTheme } from '@/theme';
+import { createApp } from 'vue';
 import Launcher from './Launcher.vue';
 import './launcher.css';
 

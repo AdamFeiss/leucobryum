@@ -1,8 +1,10 @@
-import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/vue3';
+import '../css/app.css';
 import { initTheme } from './theme';
 
-if (typeof window !== 'undefined') initTheme();
+if (typeof window !== 'undefined') {
+    initTheme();
+}
 
 void createInertiaApp({
     progress: { color: '#2563eb' },

@@ -1,82 +1,82 @@
 <script setup lang="ts">
-import type { BundledLanguage, ThemedToken } from 'shiki'
-import type { TokenizedCode } from './utils'
-import { cn } from '@/lib/utils'
-import { computed, ref, watch } from 'vue'
-import { createRawTokens, highlightCode, isBold, isItalic, isUnderline } from './utils'
+import { cn } from '@/lib/utils';
+import type { BundledLanguage, ThemedToken } from 'shiki';
+import { computed, ref, watch } from 'vue';
+import type { TokenizedCode } from './utils';
+import { createRawTokens, highlightCode, isBold, isItalic, isUnderline } from './utils';
 
 const props = withDefaults(
-  defineProps<{
-    code: string
-    language: BundledLanguage
-    showLineNumbers?: boolean
-  }>(),
-  {
-    showLineNumbers: false,
-  },
-)
+    defineProps<{
+        code: string;
+        language: BundledLanguage;
+        showLineNumbers?: boolean;
+    }>(),
+    {
+        showLineNumbers: false,
+    },
+);
 
-const rawTokens = computed(() => createRawTokens(props.code))
+const rawTokens = computed(() => createRawTokens(props.code));
 // Try to get cached result synchronously, otherwise use raw tokens
-const tokenized = ref<TokenizedCode>(highlightCode(props.code, props.language) ?? rawTokens.value)
+const tokenized = ref<TokenizedCode>(highlightCode(props.code, props.language) ?? rawTokens.value);
 
 watch(
-  () => [props.code, props.language],
-  () => {
-    // Reset to raw tokens or cached result
-    tokenized.value = highlightCode(props.code, props.language) ?? rawTokens.value
-    // Trigger async highlight
-    highlightCode(props.code, props.language, (result) => {
-      tokenized.value = result
-    })
-  },
-  { immediate: true },
-)
+    () => [props.code, props.language],
+    () => {
+        // Reset to raw tokens or cached result
+        tokenized.value = highlightCode(props.code, props.language) ?? rawTokens.value;
+        // Trigger async highlight
+        highlightCode(props.code, props.language, (result) => {
+            tokenized.value = result;
+        });
+    },
+    { immediate: true },
+);
 
 const preStyle = computed(() => ({
-  backgroundColor: tokenized.value.bg,
-  color: tokenized.value.fg,
-}))
+    backgroundColor: tokenized.value.bg,
+    color: tokenized.value.fg,
+}));
 
 interface KeyedToken {
-  token: ThemedToken
-  key: string
+    token: ThemedToken;
+    key: string;
 }
 interface KeyedLine {
-  tokens: KeyedToken[]
-  key: string
+    tokens: KeyedToken[];
+    key: string;
 }
 
 const keyedLines = computed<KeyedLine[]>(() =>
-  tokenized.value.tokens.map((line, lineIdx) => ({
-    key: `line-${lineIdx}`,
-    tokens: line.map((token, tokenIdx) => ({
-      token,
-      key: `line-${lineIdx}-${tokenIdx}`,
+    tokenized.value.tokens.map((line, lineIdx) => ({
+        key: `line-${lineIdx}`,
+        tokens: line.map((token, tokenIdx) => ({
+            token,
+            key: `line-${lineIdx}-${tokenIdx}`,
+        })),
     })),
-  })),
-)
+);
 
 const lineNumberClasses = cn(
-  'block',
-  'before:content-[counter(line)]',
-  'before:inline-block',
-  'before:[counter-increment:line]',
-  'before:w-8',
-  'before:mr-4',
-  'before:text-right',
-  'before:text-muted-foreground/50',
-  'before:font-mono',
-  'before:select-none',
-)
+    'block',
+    'before:content-[counter(line)]',
+    'before:inline-block',
+    'before:[counter-increment:line]',
+    'before:w-8',
+    'before:mr-4',
+    'before:text-right',
+    'before:text-muted-foreground/50',
+    'before:font-mono',
+    'before:select-none',
+);
 </script>
 
 <template>
-  <div class="relative overflow-auto">
-    <pre
-      :class="cn('dark:bg-(--shiki-dark-bg)! dark:text-(--shiki-dark)! m-0 p-4 text-sm')"
-      :style="preStyle"
-    ><code
+    <div class="relative overflow-auto">
+        <pre
+            :class="cn('dark:bg-(--shiki-dark-bg)! dark:text-(--shiki-dark)! m-0 p-4 text-sm')"
+            :style="preStyle"
+        ><code
         :class="cn(
           'font-mono text-sm',
           showLineNumbers && '[counter-increment:line_0] [counter-reset:line]',
@@ -94,5 +94,5 @@ const lineNumberClasses = cn(
                   textDecoration: isUnderline(tokenObj.token.fontStyle) ? 'underline' : undefined,
                 }"
     >{{ tokenObj.token.content }}</span></template></span></template></code></pre>
-  </div>
+    </div>
 </template>

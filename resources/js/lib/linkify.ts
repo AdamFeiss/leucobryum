@@ -21,20 +21,25 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 
 export function splitByMatchers(text: string, matchers: Matcher[]): Array<string | Matcher> {
     const list = matchers.filter((m) => m.text);
-    if (list.length === 0) return [text];
-    const pattern = new RegExp(
-        `(?<!${NAME_CHAR})(${list.map((m) => escape(m.text)).join('|')})(?!${NAME_CHAR})`,
-        'g',
-    );
+    if (list.length === 0) {
+        return [text];
+    }
+    const pattern = new RegExp(`(?<!${NAME_CHAR})(${list.map((m) => escape(m.text)).join('|')})(?!${NAME_CHAR})`, 'g');
     const parts: Array<string | Matcher> = [];
     let last = 0;
     for (const match of text.matchAll(pattern)) {
-        if (match.index > last) parts.push(text.slice(last, match.index));
+        if (match.index > last) {
+            parts.push(text.slice(last, match.index));
+        }
         parts.push(list.find((m) => m.text === match[0])!);
         last = match.index + match[0].length;
     }
-    if (last === 0) return [text];
-    if (last < text.length) parts.push(text.slice(last));
+    if (last === 0) {
+        return [text];
+    }
+    if (last < text.length) {
+        parts.push(text.slice(last));
+    }
     return parts;
 }
 
@@ -54,7 +59,9 @@ export function useLinkify(container: Ref<HTMLElement | null>, getMatchers: () =
         for (const r of records) {
             r.hosts.forEach((host) => render(null, host));
             r.extras.forEach((node) => node.parentNode?.removeChild(node));
-            if (r.node.nodeValue === r.head) r.node.nodeValue = r.full;
+            if (r.node.nodeValue === r.head) {
+                r.node.nodeValue = r.full;
+            }
         }
         records.length = 0;
     }
@@ -65,21 +72,27 @@ export function useLinkify(container: Ref<HTMLElement | null>, getMatchers: () =
                 node.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
         });
         const nodes: Text[] = [];
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            nodes.push(node as Text);
+        }
         return nodes;
     }
 
     function scan() {
         queued = false;
         const root = container.value;
-        if (!root) return;
+        if (!root) {
+            return;
+        }
         observer?.disconnect();
         restore();
         const matchers = getMatchers();
         for (const node of textNodes(root)) {
             const full = node.nodeValue ?? '';
             const parts = splitByMatchers(full, matchers);
-            if (parts.length === 1) continue;
+            if (parts.length === 1) {
+                continue;
+            }
             const record: Record_ = { node, full, head: '', extras: [], hosts: [] };
             let anchor: Node = node;
             parts.forEach((part, index) => {
@@ -115,7 +128,9 @@ export function useLinkify(container: Ref<HTMLElement | null>, getMatchers: () =
     }
 
     function schedule() {
-        if (queued) return;
+        if (queued) {
+            return;
+        }
         queued = true;
         queueMicrotask(scan);
     }

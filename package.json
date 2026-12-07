@@ -15,8 +15,12 @@
         "build:ssr": "vp build && vp build --ssr",
         "ssr": "node bootstrap/ssr/app.js",
         "types:check": "vue-tsc --noEmit",
-        "check": "vp check",
-        "check:fix": "vp check --fix"
+        "lint": "eslint . --fix",
+        "lint:check": "eslint .",
+        "format": "prettier --log-level warn --write \"**/*.{js,ts,vue,json,css,md}\"",
+        "format:check": "prettier --log-level warn --check \"**/*.{js,ts,vue,json,css,md}\"",
+        "check": "npm run format:check && npm run lint:check && npm run types:check",
+        "check:fix": "npm run format && npm run lint"
     },
     "dependencies": {
         "@inertiajs/vite": "^3.8.0",
@@ -47,9 +51,15 @@
     "devDependencies": {
         "@types/node": "^22.13.5",
         "@vitejs/plugin-vue": "^6.1.1",
+        "@vue/eslint-config-typescript": "^14.9.0",
         "concurrently": "^10.0.6",
+        "eslint": "^9.39.5",
+        "eslint-config-prettier": "^10.1.9",
+        "eslint-plugin-vue": "^10.13.0",
         "laravel-vite-plugin": "^3.2.0",
         "nodemon": "3.1.11",
+        "prettier": "^3.10.2",
+        "prettier-plugin-organize-imports": "^4.3.0",
         "vite-plus": "1.8.0",
         "vue-tsc": "^3.3.14"
     },

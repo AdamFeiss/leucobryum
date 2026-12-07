@@ -20,9 +20,9 @@ const used = (path) => new RegExp(`\\b${path.slice(path.lastIndexOf('.') + 1)}\\
 
 async function page(base, path) {
     const res = await fetch(base + path, { headers: { Accept: 'text/html' } });
-    if (!res.ok) throw new Error(`${base}${path} answered ${res.status}`);
+    if (!res.ok) {throw new Error(`${base}${path} answered ${res.status}`);}
     const match = /<script data-page="app" type="application\/json">(.*?)<\/script>/s.exec(await res.text());
-    if (!match) throw new Error(`${base}${path} has no Inertia page`);
+    if (!match) {throw new Error(`${base}${path} has no Inertia page`);}
     return JSON.parse(match[1]);
 }
 
@@ -31,13 +31,13 @@ function paths(value, prefix = '', out = new Set()) {
     if (Array.isArray(value)) {
         if (value.length) {
             // Union over the elements: one element may have a key another one lacks.
-            for (const item of value) paths(item, `${prefix}[]`, out);
+            for (const item of value) {paths(item, `${prefix}[]`, out);}
         }
     } else if (value && typeof value === 'object') {
         for (const [key, item] of Object.entries(value)) {
             out.add(`${prefix}.${key}`);
             // Event payloads and the raw Jira ticket are free-form JSON: the key is the contract, not what is inside.
-            if (key !== 'payload' && key !== 'raw') paths(item, `${prefix}.${key}`, out);
+            if (key !== 'payload' && key !== 'raw') {paths(item, `${prefix}.${key}`, out);}
         }
     }
     return out;
@@ -63,18 +63,18 @@ async function compare(label, realPath, mockPath) {
     };
     const missing = [...realPaths].filter((p) => !mockPaths.has(p) && comparable(p, mockPaths) && !SHARED.has(p) && used(p));
     const extra = [...mockPaths].filter((p) => !realPaths.has(p) && comparable(p, realPaths) && !SHARED.has(p));
-    if (!missing.length && !extra.length) return console.log(`ok     ${label}`);
+    if (!missing.length && !extra.length) {return console.log(`ok     ${label}`);}
     drift++;
     console.log(`DRIFT  ${label}`);
-    for (const p of missing) console.log(`  mock lacks   ${p}`);
-    for (const p of extra) console.log(`  mock has too ${p}`);
+    for (const p of missing) {console.log(`  mock lacks   ${p}`);}
+    for (const p of extra) {console.log(`  mock has too ${p}`);}
 }
 
 try {
-    for (const route of routes) await compare(route, route, route);
+    for (const route of routes) {await compare(route, route, route);}
     const [realId, mockId] = await Promise.all([firstRunId(real), firstRunId(mock)]);
-    if (realId && mockId) await compare('/runs/{id}', `/runs/${realId}`, `/runs/${mockId}`);
-    else console.log('skip   /runs/{id} (no run on one side)');
+    if (realId && mockId) {await compare('/runs/{id}', `/runs/${realId}`, `/runs/${mockId}`);}
+    else {console.log('skip   /runs/{id} (no run on one side)');}
 } catch (e) {
     console.error(String(e.message ?? e));
     process.exit(2);

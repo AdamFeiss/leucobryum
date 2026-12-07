@@ -15,9 +15,14 @@ const tone = computed(() =>
 <template>
     <div class="flex items-center gap-2 font-mono text-xs whitespace-nowrap">
         <span class="text-muted-foreground w-9 shrink-0">{{ label }}</span>
-        <span :class="tone">{{ '█'.repeat(filled) }}</span
-        ><span class="text-muted-foreground/40 -ml-2">{{ '░'.repeat(width - filled) }}</span>
+        <span :class="tone">{{ '█'.repeat(filled) }}</span>
+        <span class="text-muted-foreground/40 -ml-2">{{ '░'.repeat(width - filled) }}</span>
         <span class="w-9 text-right">{{ Math.round(percent) }}%</span>
-        <span v-if="detail" class="text-muted-foreground">{{ detail }}</span>
+        <span
+            v-if="detail"
+            class="text-muted-foreground"
+        >
+            {{ detail }}
+        </span>
     </div>
 </template>
