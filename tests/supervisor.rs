@@ -14,6 +14,9 @@ use serde_json::json;
 fn completes_app() -> Application {
     agent_app("completes", "commit")
 }
+fn follow_up_app() -> Application {
+    agent_app("followup", "commit")
+}
 fn ask_app() -> Application {
     agent_app("ask", "commit")
 }
@@ -389,4 +392,33 @@ fn every_agent_is_told_to_write_english_and_not_to_hand_tickets_back() {
     assert!(rules.contains("in English"));
     assert!(rules.contains("Do not hand a ticket back"));
     assert!(rules.contains("ask_user"));
+}
+
+#[laravel::test(app = follow_up_app)]
+async fn a_message_to_a_completed_run_resumes_its_session_in_a_new_worktree(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/transitions", jira_transitions());
+    let run = approved_run("PROJ-21").await?;
+    let ctx = context(&app);
+    tick(&ctx).await?;
+    let done = wait_for(run.id, RunState::Completed).await;
+    assert!(done.worktree_path.is_none());
+
+    app.post(format!("/runs/{}/message", run.id))
+        .form([("text", "Approve 4.3")])
+        .await
+        .assert_redirect();
+    assert_eq!(AgentRun::find_or_fail(run.id).await?.state, RunState::Approved);
+    tick(&ctx).await?;
+    let again = wait_for(run.id, RunState::Completed).await;
+
+    // Same session id, resumed (not started again), and the agent got the message.
+    assert_eq!(again.session_id, done.session_id);
+    let args = std::fs::read_to_string(dir("followup").join("last-args.txt")).unwrap();
+    assert!(
+        args.contains(&format!("--resume {}", done.session_id.unwrap())),
+        "{args}"
+    );
+    let prompt = std::fs::read_to_string(dir("followup").join("last-prompt.txt")).unwrap();
+    assert!(prompt.contains("Approve 4.3"));
+    Ok(())
 }

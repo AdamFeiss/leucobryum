@@ -5,6 +5,7 @@ import { MessageResponse } from '@/components/ai-elements/message';
 import BranchLink from '@/components/BranchLink.vue';
 import LinkifyBranch from '@/components/LinkifyBranch.vue';
 import RunEditForm from '@/components/RunEditForm.vue';
+import RunFollowUp from '@/components/RunFollowUp.vue';
 import StateBadge from '@/components/StateBadge.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -73,6 +74,10 @@ const canPause = computed(() => props.run.state === 'running' || props.run.state
 const canResume = computed(() => props.run.state === 'paused' && props.run.desired_state !== 'run');
 // A merged or closed MR takes no more pushes: a push would open a new one. New work is a new run.
 const mrFinished = computed(() => ['merged', 'closed'].includes(props.run.existing?.mr?.state ?? ''));
+// A finished run keeps its agent session: a message continues it in a recreated worktree.
+const canMessage = computed(
+    () => Boolean(props.run.session_id) && ['completed', 'failed', 'cancelled'].includes(props.run.state),
+);
 const editing = ref(false);
 const canEdit = computed(() => ['approved', 'failed', 'cancelled'].includes(props.run.state));
 const canDelete = computed(() => canEdit.value || props.run.state === 'completed');
@@ -214,6 +219,11 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
             :run="run"
             @done="editing = false"
             @cancel="editing = false"
+        />
+
+        <RunFollowUp
+            v-if="canMessage"
+            :runId="run.id"
         />
 
         <p

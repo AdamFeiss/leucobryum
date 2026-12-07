@@ -288,6 +288,24 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         state.runs.push(data);
         return { redirect: `/runs/${id}` };
     }
+    if ((m = /^\/runs\/(\d+)\/message$/.exec(path))) {
+        const data = find(m[1]);
+        if (!data) {
+            return { notFound: true };
+        }
+        if (!clean(body.text)) {
+            return { redirect: back, errors: { text: 'The text field is required.' } };
+        }
+        data.inputs.push({
+            id: state.nextId++,
+            kind: 'question',
+            question: 'Message from the user to the finished run.',
+            options: null,
+            answer: String(body.text),
+        });
+        Object.assign(data.run, { state: 'approved', desired_state: 'run', error: null, finished_at: null });
+        return { redirect: back };
+    }
     if ((m = /^\/runs\/(\d+)\/update$/.exec(path))) {
         const data = find(m[1]);
         if (!data) {

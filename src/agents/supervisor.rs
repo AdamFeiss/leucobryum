@@ -253,6 +253,11 @@ async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
             system_prompt(&found, &prepared.instructions),
             skills::load(&ctx.agents.skills())
         );
+        // A message the user sent to a finished run: the agent's session continues in the recreated worktree.
+        if run.session_id.is_some() && last_is_follow_up(run.id).await? {
+            let prompt = resume_prompt(run.id).await?;
+            return finish(ctx, run, &system, &prompt, true).await;
+        }
         let mut prompt = run.prompt.clone();
         let extra = first_prompt_context(ctx, &run, &prepared.review_context).await;
         if !extra.is_empty() {
@@ -455,7 +460,29 @@ pub const RULES: &str = "Rules:\n\
     - Call `submit_result` only when you did what the ticket asks and committed it (implement tickets), or \
     documented your findings (explore tickets).";
 
+/// The "question" under which a message to a finished run is stored. Its answer is the message.
+pub const FOLLOW_UP: &str = "Message from the user to the finished run.";
+
+async fn last_question(run_id: i64) -> laravel::Result<Option<InputRequest>> {
+    InputRequest::query()
+        .filter(InputRequest::run_id.eq(run_id) & InputRequest::kind.eq(InputKind::Question))
+        .order_by(InputRequest::id.desc())
+        .first()
+        .await
+}
+
+async fn last_is_follow_up(run_id: i64) -> laravel::Result<bool> {
+    Ok(last_question(run_id)
+        .await?
+        .is_some_and(|q| q.question == FOLLOW_UP && q.answer.is_some()))
+}
+
 async fn resume_prompt(run_id: i64) -> laravel::Result<String> {
+    if let Some(q) = last_question(run_id).await?.filter(|q| q.question == FOLLOW_UP)
+        && let Some(message) = q.answer
+    {
+        return Ok(format!("The user wrote to you after your last turn:\n\n{message}"));
+    }
     let answered = InputRequest::query()
         .filter(InputRequest::run_id.eq(run_id) & InputRequest::kind.eq(InputKind::Question))
         .order_by(InputRequest::id)

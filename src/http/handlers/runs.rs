@@ -8,7 +8,7 @@ use tokio::process::Command;
 
 pub use crate::agents::publish::mr_in_output;
 use crate::agents::publish::work_dir;
-use crate::agents::{claude, publish, stream, workspace};
+use crate::agents::{claude, publish, stream, supervisor, workspace};
 use crate::config::services::Agents;
 use crate::models::{AgentRun, DesiredState, InboxState, InputKind, InputRequest, RunEvent, RunState, RunTask, Ticket};
 
@@ -268,6 +268,36 @@ async fn restart(run: &mut AgentRun) -> laravel::Result<()> {
         .await?;
     }
     Ok(())
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct Message {
+    #[validate(required)]
+    text: String,
+}
+
+/// Sends a message to a finished run. The agent's session continues with it, in a recreated worktree.
+pub async fn message(mut run: AgentRun, Valid(form): Valid<Message>) -> laravel::Result<Redirect> {
+    if !deletable(run.state) || run.state == RunState::Approved || run.session_id.is_none() {
+        return Err(laravel::abort(422));
+    }
+    create!(InputRequest {
+        run_id: run.id,
+        kind: InputKind::Question,
+        question: supervisor::FOLLOW_UP.to_string(),
+        answer: Some(form.text),
+        answered_at: Some(laravel::now())
+    })
+    .await?;
+    update!(run {
+        state: RunState::Approved,
+        desired_state: DesiredState::Run,
+        error: None::<String>,
+        finished_at: None::<laravel::time::Timestamp>
+    })
+    .await?;
+    Ok(Redirect::back())
 }
 
 /// Pushes the run's branch by hand (the "Push & open MR" button). See [`publish::push_branch`].
