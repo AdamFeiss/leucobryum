@@ -2,6 +2,7 @@
 import { router } from "@inertiajs/vue3";
 import { Circle, CircleCheck, Code, LoaderCircle } from "@lucide/vue";
 import BranchLink from "@/components/BranchLink.vue";
+import LinkifyBranch from "@/components/LinkifyBranch.vue";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -262,7 +263,7 @@ const pausedWaiting = computed(
     </Card>
 
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
-      <div class="min-w-0 space-y-4">
+      <LinkifyBranch class="min-w-0 space-y-4" :run-id="run.id" :branch="run.branch">
         <Card v-if="run.result?.summary_md">
           <CardHeader><CardTitle>Result</CardTitle></CardHeader>
           <CardContent class="space-y-3 text-sm">
@@ -278,7 +279,7 @@ const pausedWaiting = computed(
           </CardContent>
         </Card>
         <Activity :events="events" />
-      </div>
+      </LinkifyBranch>
 
       <div class="space-y-4">
         <Card>

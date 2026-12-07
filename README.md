@@ -116,7 +116,18 @@ Every agent gets the caveman skill and the technical writing skill in its system
 of other files, or to an empty value to turn them off. The guides apply to the agent's messages to you; commit messages, code
 and Jira comments stay plain technical English. A file that is missing is skipped with a warning in the log.
 
-## UI development with mock data
+## UI development
+
+| Command | What it gives you |
+| --- | --- |
+| `npm run dev:ui` | Both mock servers at once: the runner pages (http://localhost:5174) and the desktop start page (http://localhost:5175). No Rust, no database. |
+| `npm run dev:mock` | Only the runner pages with mock data. |
+| `npm run dev:launcher` | Only the start page of the desktop app. Outside the desktop app its commands are simulated (`launcher/mock.ts`, state in `localStorage`). A name that starts with `fail` shows the error path. |
+| `npm run dev:vite` | Vite for the real server. With `public/hot` present, the Rust server loads its assets from Vite, so pages hot-reload against real data. Stop Vite before you run a production build: it removes `public/hot` on exit. |
+| `npm run mock:check` | Compares the props of the mock server with the real server and lists the differences (see below). |
+| `make dev-ui` in `leucobryum-desktop` | The desktop window with hot reload for the start page and for the runner pages, against a real runner. |
+
+### Mock data
 
 ```
 npm run dev:mock    # http://localhost:5174, no Rust server and no database
@@ -127,6 +138,19 @@ Actions work: approve or dismiss tickets, answer permissions and questions, paus
 Running runs get a new event every 3 seconds and the log grows, so polling and follow mode can be tried.
 The seed data (`mock/data.ts`) has a run in every state, including one with two stacked permission requests and a question.
 `/__mock/reset` restores the seed data. When a handler's props change, change `mock/routes.ts` too.
+
+`/gallery` (mock server only, `resources/js/pages/Gallery.vue`) shows the components in every state next to each other, in light and dark theme. Add a component there when you add one.
+
+### Keeping the mock in step
+
+`npm run mock:check` fetches the same pages from a running mock server and a running real runner and compares the props:
+
+    npm run dev:mock
+    cargo run -- jar:start --no-agents --no-schedule     # or any running runner
+    npm run mock:check [real-url] [mock-url]             # defaults: http://127.0.0.1:8000 and http://localhost:5174
+
+It reports props the mock lacks (only those whose name appears in `resources/js`), and props the mock has but the server does not send. The exit code is 1 when it finds a difference.
+Empty lists and `null` values have no shape, so a real database with a few runs gives a stricter check.
 
 ### Run it as a service
 

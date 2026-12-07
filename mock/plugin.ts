@@ -64,7 +64,7 @@ export function mockInertia(): Plugin {
                     const json = JSON.stringify(page).replace(/</g, '\\u003c');
                     const html = await server.transformIndexHtml(
                         url.pathname,
-                        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jira Agent Runner (mock)</title>
+                        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leucobryum (mock)</title>
 <script>(function(){var t=localStorage.getItem('jar-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);})();</script>
 <script type="module" src="/resources/js/app.ts"></script></head>
 <body class="antialiased"><script data-page="app" type="application/json">${json}</script><div id="app"></div></body></html>`,

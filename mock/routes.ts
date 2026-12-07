@@ -99,6 +99,7 @@ export function get(path: string, query: URLSearchParams): Reply {
             .slice(-500);
         return { component: 'Logs', props: { lines, sources, counts, filters: { q, source, level } } };
     }
+    if (path === '/gallery') return { component: 'Gallery', props: {} };
     if (path === '/settings') return { component: 'Settings', props: { settings: state.settings } };
     const m = /^\/runs\/(\d+)$/.exec(path);
     if (m) {

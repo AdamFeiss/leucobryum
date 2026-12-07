@@ -9,6 +9,9 @@
 /public/build
 /public/hot
 
+# Start page of the desktop app
+/dist-launcher
+
 # Vite SSR bundle
 /bootstrap/ssr
 
