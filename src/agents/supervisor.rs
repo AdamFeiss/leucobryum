@@ -14,7 +14,7 @@ use crate::agents::{Kind, skills, stream, triage, workspace};
 use crate::config::services::{Agents, Jira};
 use crate::connectors::{self, Step};
 use crate::jira;
-use crate::models::{AgentRun, DesiredState, InputKind, InputRequest, RunState, Setting, Ticket};
+use crate::models::{AgentRun, DesiredState, InputKind, InputRequest, RunEvent, RunState, Setting, Ticket};
 
 #[derive(Clone)]
 pub struct Context {
@@ -288,11 +288,7 @@ fn is_implement(run: &AgentRun) -> bool {
 
 /// An implement run that produced nothing is not done. Ask the user what to do instead of completing it.
 async fn ask_about_no_changes(run: &AgentRun) -> laravel::Result<()> {
-    let reported = run
-        .result
-        .as_ref()
-        .and_then(|r| r["summary_md"].as_str())
-        .unwrap_or("The agent gave no summary.");
+    let reported = reported_by_agent(run).await?;
     let question = format!(
         "{NO_CHANGES_QUESTION}\n\nWhat the agent reported:\n\n{reported}\n\nTell it what to do next, or close the run."
     );
@@ -311,6 +307,25 @@ async fn ask_about_no_changes(run: &AgentRun) -> laravel::Result<()> {
     })
     .await?;
     Ok(())
+}
+
+/// What the agent said at the end: its submitted summary, else the final text of its last turn. An agent that ends
+/// with a question to the user in plain text (not through `ask_user`) never submits a summary.
+async fn reported_by_agent(run: &AgentRun) -> laravel::Result<String> {
+    if let Some(summary) = run.result.as_ref().and_then(|r| r["summary_md"].as_str()) {
+        return Ok(summary.to_string());
+    }
+    let recent = RunEvent::query()
+        .filter(RunEvent::run_id.eq(run.id))
+        .order_by(RunEvent::seq.desc())
+        .limit(20)
+        .get()
+        .await?;
+    let last_text = recent
+        .iter()
+        .filter(|e| e.kind.starts_with("result"))
+        .find_map(|e| e.payload["result"].as_str().map(str::trim).filter(|t| !t.is_empty()));
+    Ok(last_text.unwrap_or("The agent gave no summary.").to_string())
 }
 
 async fn accepted_no_changes(run_id: i64) -> laravel::Result<bool> {
@@ -434,6 +449,9 @@ pub const RULES: &str = "Rules:\n\
     - Do not hand a ticket back. When the requirements are unclear, when the ticket seems to be done already, \
     when what you find does not match the ticket, or when you must choose between options, call `ask_user` with \
     your finding and the options, then end your turn immediately. You are resumed with the answer.\n\
+    - Nobody reads your plain text replies while you work. Never end a turn with a question, a proposal or a \
+    request for approval in plain text, whatever a skill or instruction says (\"Approve X?\", \"Which number?\"). \
+    Put it in `ask_user`, with the proposal in the question and the choices as options.\n\
     - Call `submit_result` only when you did what the ticket asks and committed it (implement tickets), or \
     documented your findings (explore tickets).";
 

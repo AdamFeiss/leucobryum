@@ -334,6 +334,8 @@ async fn an_implement_run_without_commits_asks_the_user_instead_of_completing(ap
     // The question says what happened and offers to close the run.
     let question = InputRequest::query().first().await?.unwrap();
     assert!(question.question.contains(NO_CHANGES_QUESTION));
+    // The agent gave no summary, so the question carries the final text of its last turn.
+    assert!(question.question.contains("What the agent reported:\n\ndone"));
     assert_eq!(question.options.unwrap()[0], ACCEPT_NO_CHANGES);
     // The ticket moved to the start status only: it never went to review.
     http.assert_sent(|r| r.url().ends_with("/PROJ-9/transitions") && r.data()["transition"]["id"] == "31");
