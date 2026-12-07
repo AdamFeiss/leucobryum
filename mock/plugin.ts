@@ -49,7 +49,7 @@ export function mockInertia(): Plugin {
                         res.statusCode = 404;
                         return res.end('Not found');
                     }
-                    let props = { ...reply.props, errors };
+                    let props = { ...reply.props, errors, name: 'Leucobryum', instance: 'default' };
                     errors = {};
                     // Partial reloads only get the props they ask for.
                     const only = String(req.headers['x-inertia-partial-data'] ?? '')

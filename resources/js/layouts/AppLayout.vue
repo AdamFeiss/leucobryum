@@ -1,17 +1,42 @@
 <script setup lang="ts">
-import { Button } from '@/components/ui/button';
+import InstanceSwitcher from '@/components/InstanceSwitcher.vue';
+import {
+    Sidebar,
+    SidebarContent,
+    SidebarFooter,
+    SidebarGroup,
+    SidebarGroupContent,
+    SidebarHeader,
+    SidebarInset,
+    SidebarMenu,
+    SidebarMenuButton,
+    SidebarMenuItem,
+    SidebarProvider,
+    SidebarRail,
+    SidebarTrigger,
+} from '@/components/ui/sidebar';
+import { manageInstances, openInstance, shell } from '@/lib/shell';
 import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Monitor, Moon, Sun } from '@lucide/vue';
+import { Inbox, LayoutDashboard, Monitor, Moon, Plus, ScrollText, Settings, Sun } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
-const page = usePage();
+const page = usePage<{ instance: string | null }>();
+// Inside the desktop app the shell lists the instances. In a browser only this runner's own instance is known.
+const info = shell();
+const current = computed(() => info?.current ?? page.props.instance);
+const names = computed(() => (info ? info.instances.map((i) => i.name) : current.value ? [current.value] : []));
+const switchTo = (name: string) => {
+    if (name !== current.value) {
+        openInstance(name);
+    }
+};
 const links = [
-    { href: '/', label: 'Runs' },
-    { href: '/inbox', label: 'Inbox' },
-    { href: '/runs/new', label: 'New run' },
-    { href: '/logs', label: 'Logs' },
-    { href: '/settings', label: 'Settings' },
+    { href: '/', label: 'Runs', icon: LayoutDashboard },
+    { href: '/inbox', label: 'Inbox', icon: Inbox },
+    { href: '/runs/new', label: 'New run', icon: Plus },
+    { href: '/logs', label: 'Logs', icon: ScrollText },
+    { href: '/settings', label: 'Settings', icon: Settings },
 ];
 const theme = ref<Theme>(getTheme());
 const cycle = () => {
@@ -24,30 +49,61 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
 </script>
 
 <template>
-    <div class="min-h-screen">
-        <nav class="border-b">
-            <div class="mx-auto flex max-w-screen-2xl items-center gap-6 px-6 py-3">
+    <SidebarProvider>
+        <Sidebar collapsible="icon">
+            <SidebarHeader>
+                <InstanceSwitcher
+                    :current="current"
+                    :names="names"
+                    :canManage="info !== null"
+                    @switch="switchTo"
+                    @manage="manageInstances"
+                />
+            </SidebarHeader>
+            <SidebarContent>
+                <SidebarGroup>
+                    <SidebarGroupContent>
+                        <SidebarMenu>
+                            <SidebarMenuItem
+                                v-for="link in links"
+                                :key="link.href"
+                            >
+                                <SidebarMenuButton
+                                    asChild
+                                    :isActive="active(link.href)"
+                                    :tooltip="link.label"
+                                >
+                                    <Link :href="link.href">
+                                        <component :is="link.icon" />
+                                        <span>{{ link.label }}</span>
+                                    </Link>
+                                </SidebarMenuButton>
+                            </SidebarMenuItem>
+                        </SidebarMenu>
+                    </SidebarGroupContent>
+                </SidebarGroup>
+            </SidebarContent>
+            <SidebarFooter>
+                <SidebarMenu>
+                    <SidebarMenuItem>
+                        <SidebarMenuButton
+                            :tooltip="`Theme: ${theme}`"
+                            @click="cycle"
+                        >
+                            <component :is="icon" />
+                            <span>Theme: {{ theme }}</span>
+                        </SidebarMenuButton>
+                    </SidebarMenuItem>
+                </SidebarMenu>
+            </SidebarFooter>
+            <SidebarRail />
+        </Sidebar>
+        <SidebarInset>
+            <header class="flex h-12 items-center gap-2 border-b px-4 md:hidden">
+                <SidebarTrigger />
                 <span class="font-semibold">Leucobryum</span>
-                <Link
-                    v-for="link in links"
-                    :key="link.href"
-                    :href="link.href"
-                    class="text-sm"
-                    :class="active(link.href) ? 'font-semibold underline' : 'text-muted-foreground'"
-                >
-                    {{ link.label }}
-                </Link>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    class="ml-auto"
-                    :title="`Theme: ${theme}`"
-                    @click="cycle"
-                >
-                    <component :is="icon" />
-                </Button>
-            </div>
-        </nav>
-        <slot />
-    </div>
+            </header>
+            <slot />
+        </SidebarInset>
+    </SidebarProvider>
 </template>

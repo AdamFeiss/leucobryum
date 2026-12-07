@@ -34,6 +34,8 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious _why_, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+- Every new or changed Vue component gets Storybook stories next to it (`Component.stories.ts`): one story per meaningful state or variant, using the app's real tokens. Check them with `npm run build:storybook`.
+
 ## Skills
 
 Load the relevant skill under `.agents/skills/` when working on these areas:

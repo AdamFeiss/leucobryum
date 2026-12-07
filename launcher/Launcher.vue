@@ -67,7 +67,12 @@ onMounted(async () => {
         return;
     }
     const { instances: all, last: lastOpened } = await refresh();
-    const choose = new URLSearchParams(location.search).has('choose');
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('open');
+    if (requested && all.some((i) => i.name === requested)) {
+        return open(requested);
+    }
+    const choose = params.has('choose');
     if (!choose && lastOpened && all.some((i) => i.name === lastOpened)) {
         return open(lastOpened);
     }

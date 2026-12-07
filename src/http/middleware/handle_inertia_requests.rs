@@ -7,6 +7,8 @@ impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         Ok(props! {
             name => laravel::config().app.name.clone(),
+            // Set by `jar:start --instance`; the sidebar shows it.
+            instance => std::env::var("JAR_INSTANCE").ok(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })
     }
