@@ -316,3 +316,27 @@ async fn a_failed_run_can_be_deleted(app: Application) -> laravel::Result<()> {
     assert!(AgentRun::find(run.id).await?.is_none());
     Ok(())
 }
+
+#[laravel::test]
+async fn flags_are_stored_with_the_run_and_must_be_splittable(app: Application) -> laravel::Result<()> {
+    app.post("/runs")
+        .form([("prompt", "Do it"), ("flags", "  --model opus --effort 'very high' ")])
+        .await
+        .assert_redirect();
+    let run = AgentRun::query().first().await?.expect("a run");
+    assert_eq!(run.flags.as_deref(), Some("--model opus --effort 'very high'"));
+
+    app.post("/runs")
+        .form([("prompt", "Again"), ("flags", "--x 'open")])
+        .await;
+    assert_eq!(AgentRun::query().get().await?.len(), 1);
+
+    app.post("/runs").form([("prompt", "No flags"), ("flags", "  ")]).await;
+    let plain = AgentRun::query()
+        .order_by(AgentRun::id.desc())
+        .first()
+        .await?
+        .expect("a run");
+    assert_eq!(plain.flags, None);
+    Ok(())
+}

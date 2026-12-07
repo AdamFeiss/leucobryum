@@ -57,6 +57,8 @@ pub struct AgentRun {
     pub session_id: Option<String>,
     pub pid: Option<i32>,
     pub model: Option<String>,
+    /// Extra `claude` flags for this run, as typed: `--model opus --effort high`.
+    pub flags: Option<String>,
     pub triage: Option<serde_json::Value>,
     pub worktree_path: Option<String>,
     pub branch: Option<String>,

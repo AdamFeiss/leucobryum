@@ -12,10 +12,11 @@ export const WithRepository: Story = {
             prompt: 'Fix the invoice export.',
             triage: { repo: '/home/me/gitlab/invoicehub', kind: 'implement', app: 'invoicehub', plan: '' },
             worktree_path: null,
+            flags: '--model opus --effort high',
         },
     },
 };
 
 export const WithoutTriage: Story = {
-    args: { run: { id: 8, prompt: 'Look into the slow dashboard.', triage: null, worktree_path: null } },
+    args: { run: { id: 8, prompt: 'Look into the slow dashboard.', triage: null, worktree_path: null, flags: null } },
 };

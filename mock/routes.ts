@@ -280,6 +280,7 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         const id = state.nextId++;
         const ticket = state.tickets.find((t) => t.id === body.ticket_id && t.inbox_state === 'pending') ?? null;
         const data = runFor(id, ticket);
+        data.run.flags = clean(body.flags);
         data.run.prompt = ticket ? `${ticket.summary}\n\nAdditional instructions:\n${body.prompt}` : body.prompt;
         if (ticket) {
             ticket.inbox_state = 'approved';
@@ -297,6 +298,7 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         }
         const repo = clean(body.repo);
         data.run.prompt = String(body.prompt);
+        data.run.flags = clean(body.flags);
         data.run.triage = repo
             ? { repo, kind: String(body.kind ?? 'implement'), app: clean(body.app) || null, plan: '' }
             : null;
@@ -426,6 +428,7 @@ function runFor(id: number, ticket: ReturnType<typeof makeTicket> | null): RunDa
             ticket_id: ticket?.id ?? null,
             ticket,
             prompt: ticket ? `Jira ticket ${ticket.jira_key}: ${ticket.summary}` : '',
+            flags: null,
             state: 'approved',
             desired_state: 'run',
             stalled: false,

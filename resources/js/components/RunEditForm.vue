@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { Run } from '@/types';
 import { useForm } from '@inertiajs/vue3';
 
-const props = defineProps<{ run: Pick<Run, 'id' | 'prompt' | 'triage' | 'worktree_path'> }>();
+const props = defineProps<{ run: Pick<Run, 'id' | 'prompt' | 'triage' | 'worktree_path' | 'flags'> }>();
 const emit = defineEmits<{ done: []; cancel: [] }>();
 
 const form = useForm({
@@ -15,6 +15,7 @@ const form = useForm({
     repo: props.run.triage?.repo ?? '',
     app: props.run.triage?.app ?? '',
     kind: props.run.triage?.kind ?? 'implement',
+    flags: props.run.flags ?? '',
     restart: false,
 });
 
@@ -77,6 +78,23 @@ const save = (restart: boolean) => {
                     </SelectContent>
                 </Select>
             </div>
+        </div>
+        <div class="space-y-1.5">
+            <Label for="edit-flags">Claude flags (optional)</Label>
+            <Input
+                id="edit-flags"
+                v-model="form.flags"
+                class="font-mono"
+                placeholder="--model opus --effort high"
+                autocomplete="off"
+                spellcheck="false"
+            />
+            <p
+                v-if="form.errors.flags"
+                class="text-destructive text-sm"
+            >
+                {{ form.errors.flags }}
+            </p>
         </div>
         <p class="text-muted-foreground text-sm">Leave the repository empty to let the agent pick one.</p>
         <div class="flex gap-2">

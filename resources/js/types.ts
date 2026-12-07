@@ -16,6 +16,7 @@ export interface Run {
     desired_state: string;
     stalled: boolean;
     session_id: string | null;
+    flags: string | null;
     triage: { repo: string; kind: string; app: string | null; plan: string } | null;
     worktree_path: string | null;
     branch: string | null;

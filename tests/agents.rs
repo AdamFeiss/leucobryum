@@ -109,6 +109,16 @@ async fn agent_args_start_or_resume_a_session_and_route_permissions_to_the_runne
     };
 
     let first = agent_args(&mk(false));
+    let mut flagged = run.clone();
+    flagged.flags = Some("--model opus --effort 'very high'".into());
+    let with_flags = agent_args(&AgentArgs {
+        run: &flagged,
+        ..mk(false)
+    });
+    assert_eq!(
+        with_flags[with_flags.len() - 4..],
+        ["--model", "opus", "--effort", "very high"]
+    );
     let again = agent_args(&mk(true));
 
     let value = |args: &[String], flag: &str| args.iter().position(|a| a == flag).map(|i| args[i + 1].clone());

@@ -8,7 +8,7 @@ use tokio::process::Command;
 
 pub use crate::agents::publish::mr_in_output;
 use crate::agents::publish::work_dir;
-use crate::agents::{publish, stream, workspace};
+use crate::agents::{claude, publish, stream, workspace};
 use crate::config::services::Agents;
 use crate::models::{AgentRun, DesiredState, InboxState, InputKind, InputRequest, RunEvent, RunState, RunTask, Ticket};
 
@@ -89,6 +89,17 @@ pub struct NewRun {
     kind: Option<String>,
     /// A pending inbox ticket: the run works on it, and `prompt` holds the extra instructions.
     ticket_id: Option<i64>,
+    /// Extra `claude` flags for the run's agent, for example `--model opus`.
+    flags: Option<String>,
+}
+
+/// The flags to store: none when the field is empty, and an error when they cannot be split into arguments.
+fn clean_flags(flags: Option<&str>) -> laravel::Result<Option<String>> {
+    let flags = flags.map(str::trim).filter(|f| !f.is_empty());
+    if let Some(Err(message)) = flags.map(claude::split_flags) {
+        invalid!(flags => message);
+    }
+    Ok(flags.map(str::to_string))
 }
 
 /// The triage a form describes. No repo means triage has to run first.
@@ -101,6 +112,7 @@ fn form_triage(form: &NewRun, plan: &str) -> Option<serde_json::Value> {
 /// A free-form run, not tied to a ticket. Giving a repo skips the triage step.
 pub async fn store(Valid(form): Valid<NewRun>) -> laravel::Result<Redirect> {
     let triage = form_triage(&form, "");
+    let flags = clean_flags(form.flags.as_deref())?;
     let ticket = match form.ticket_id {
         Some(id) => Ticket::find(id).await?.filter(|t| t.inbox_state == InboxState::Pending),
         None => None,
@@ -115,7 +127,8 @@ pub async fn store(Valid(form): Valid<NewRun>) -> laravel::Result<Redirect> {
             let run = create!(AgentRun {
                 ticket_id: ticket.id,
                 prompt,
-                triage
+                triage,
+                flags
             })
             .await?;
             update!(ticket {
@@ -127,7 +140,8 @@ pub async fn store(Valid(form): Valid<NewRun>) -> laravel::Result<Redirect> {
         None => {
             create!(AgentRun {
                 prompt: form.prompt,
-                triage
+                triage,
+                flags
             })
             .await?
         }
@@ -143,6 +157,7 @@ pub struct EditRun {
     repo: Option<String>,
     app: Option<String>,
     kind: Option<String>,
+    flags: Option<String>,
     restart: Option<bool>,
 }
 
@@ -159,7 +174,9 @@ pub async fn update(mut run: AgentRun, Valid(edit): Valid<EditRun>) -> laravel::
         app: edit.app,
         kind: edit.kind,
         ticket_id: None,
+        flags: edit.flags,
     };
+    let flags = clean_flags(form.flags.as_deref())?;
     if !editable(run.state) {
         return Err(laravel::abort(422));
     }
@@ -177,7 +194,8 @@ pub async fn update(mut run: AgentRun, Valid(edit): Valid<EditRun>) -> laravel::
     }
     update!(run {
         prompt: form.prompt,
-        triage
+        triage,
+        flags
     })
     .await?;
     if edit.restart.unwrap_or(false) {

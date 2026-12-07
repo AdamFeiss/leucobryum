@@ -107,6 +107,7 @@ function run(id: number, ticket: Inbox | null, over: Partial<Run>): Run {
         desired_state: 'run',
         stalled: false,
         session_id: null,
+        flags: null,
         triage: {
             repo: 'invoicehub',
             kind: 'implement',

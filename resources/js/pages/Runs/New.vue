@@ -13,7 +13,14 @@ defineOptions({ layout: AppLayout });
 // Set when the form was opened from an inbox ticket: the run works on it and the text is extra instructions.
 const props = defineProps<{ ticket?: Pick<Ticket, 'id' | 'jira_key' | 'summary' | 'url'> | null }>();
 
-const form = useForm({ prompt: '', repo: '', app: '', kind: 'implement', ticket_id: props.ticket?.id ?? null });
+const form = useForm({
+    prompt: '',
+    repo: '',
+    app: '',
+    kind: 'implement',
+    flags: '',
+    ticket_id: props.ticket?.id ?? null,
+});
 </script>
 
 <template>
@@ -73,6 +80,28 @@ const form = useForm({ prompt: '', repo: '', app: '', kind: 'implement', ticket_
                                 </SelectContent>
                             </Select>
                         </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label for="flags">Claude flags (optional)</Label>
+                        <Input
+                            id="flags"
+                            v-model="form.flags"
+                            class="font-mono"
+                            placeholder="--model opus --effort high"
+                            autocomplete="off"
+                            spellcheck="false"
+                        />
+                        <p
+                            v-if="form.errors.flags"
+                            class="text-destructive text-sm"
+                        >
+                            {{ form.errors.flags }}
+                        </p>
+                        <p class="text-muted-foreground text-xs">
+                            Added to the agent's
+                            <span class="font-mono">claude</span>
+                            command, after the runner's own flags. Quotes group words. Not used for triage.
+                        </p>
                     </div>
                     <Button
                         type="submit"
