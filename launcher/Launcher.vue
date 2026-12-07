@@ -20,6 +20,8 @@ const instances = ref<Instance[]>([]);
 // Remote instances only: undefined while the first check runs.
 const online = ref<Record<string, boolean>>({});
 const last = ref<string | null>(null);
+// Whether a runner can start on this machine. Old shells do not say, and they could.
+const localRuntime = ref(true);
 const kind = ref<'local' | 'remote'>('local');
 const name = ref('');
 const root = ref('');
@@ -32,6 +34,10 @@ async function refresh() {
     const overview = await listInstances();
     instances.value = overview.instances;
     last.value = overview.last;
+    localRuntime.value = overview.local_runtime ?? true;
+    if (!localRuntime.value) {
+        kind.value = 'remote';
+    }
     if (!root.value && overview.home) {
         root.value = `${overview.home}/jar`;
     }
@@ -135,7 +141,8 @@ async function remove(instance: string) {
 const describe = (i: Instance) => (i.kind === 'local' ? `local · ${i.root} · port ${i.port}` : i.address);
 const offline = (i: Instance) => i.kind === 'remote' && online.value[i.name] === false;
 const checkingNow = (i: Instance) => i.kind === 'remote' && online.value[i.name] === undefined;
-const unconfirmed = (i: Instance) => i.kind === 'remote' && online.value[i.name] !== true;
+const unavailable = (i: Instance) => i.kind === 'local' && !localRuntime.value;
+const unconfirmed = (i: Instance) => unavailable(i) || (i.kind === 'remote' && online.value[i.name] !== true);
 
 onMounted(async () => {
     if (!inTauri()) {
@@ -145,12 +152,13 @@ onMounted(async () => {
     }
     const { instances: all, last: lastOpened, auto_open: autoOpen = true } = await refresh();
     const params = new URLSearchParams(location.search);
+    const openable = (name: string | null) => all.some((i) => i.name === name && !unavailable(i));
     const requested = params.get('open');
-    if (requested && all.some((i) => i.name === requested)) {
+    if (requested && openable(requested)) {
         return open(requested);
     }
     const choose = params.has('choose');
-    if (autoOpen && !choose && lastOpened && all.some((i) => i.name === lastOpened)) {
+    if (autoOpen && !choose && lastOpened && openable(lastOpened)) {
         return open(lastOpened);
     }
     ready.value = true;
@@ -211,7 +219,16 @@ onMounted(async () => {
                                 <template v-else-if="i.kind === 'remote'">
                                     {{ online[i.name] ? 'remote' : 'remote · checking…' }}
                                 </template>
-                                <template v-if="i.kind === 'local'">{{ describe(i) }}</template>
+                                <span
+                                    v-if="unavailable(i)"
+                                    class="text-destructive font-medium"
+                                >
+                                    local unavailable
+                                </span>
+                                <template v-if="i.kind === 'local'">
+                                    <template v-if="unavailable(i)">·</template>
+                                    {{ describe(i) }}
+                                </template>
                                 <template v-else>· {{ describe(i) }}</template>
                             </div>
                         </div>
@@ -246,6 +263,7 @@ onMounted(async () => {
                     >
                         <div class="flex gap-2">
                             <Button
+                                v-if="localRuntime"
                                 type="button"
                                 :variant="kind === 'local' ? 'default' : 'outline'"
                                 @click="kind = 'local'"

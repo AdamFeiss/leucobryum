@@ -3,7 +3,13 @@ export type Instance = { name: string } & (
     { kind: 'local'; root: string; port: number } | { kind: 'remote'; address: string }
 );
 
-export type Overview = { instances: Instance[]; last: string | null; home: string | null; auto_open?: boolean };
+export type Overview = {
+    instances: Instance[];
+    last: string | null;
+    home: string | null;
+    auto_open?: boolean;
+    local_runtime?: boolean;
+};
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 

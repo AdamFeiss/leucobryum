@@ -16,7 +16,12 @@ export async function call(command: string, args: Record<string, unknown> = {}):
     const name = String(args.name ?? '');
     switch (command) {
         case 'list_instances':
-            return { ...saved, home: '/home/me' } satisfies Overview;
+            // `?nolocal` in the address shows the page as it looks where no runner can start.
+            return {
+                ...saved,
+                home: '/home/me',
+                local_runtime: !location.search.includes('nolocal'),
+            } satisfies Overview;
         case 'add_local':
         case 'add_remote': {
             if (!validName(name)) {
