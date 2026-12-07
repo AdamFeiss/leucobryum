@@ -12,6 +12,7 @@ use tokio::process::Command;
 use crate::agents::claude::{self, AgentArgs, DEFAULT_ALLOWED_TOOLS};
 use crate::agents::{Kind, skills, stream, triage, workspace};
 use crate::config::services::{Agents, Jira};
+use crate::connectors::{self, Step};
 use crate::jira;
 use crate::models::{AgentRun, DesiredState, InputKind, InputRequest, RunState, Setting, Ticket};
 
@@ -32,6 +33,12 @@ impl Context {
             driven: Default::default(),
             shutting_down: Default::default(),
         }
+    }
+
+    /// Jira credentials: the connector's, with `JIRA_*` filling what it lacks. Read per call, so a token saved in the
+    /// UI applies without a restart.
+    async fn jira(&self) -> Jira {
+        connectors::jira(&self.jira).await
     }
 
     fn claim(&self, id: i64) -> bool {
@@ -240,7 +247,7 @@ async fn drive(ctx: &Context, mut run: AgentRun) -> laravel::Result<()> {
             existing: prepared.existing.clone(),
         })
         .await?;
-        jira_start(ctx, &run).await;
+        run_workflow(ctx, &run, "run.started").await;
         let system = format!(
             "{}{}",
             system_prompt(&found, &prepared.instructions),
@@ -375,7 +382,7 @@ async fn complete(ctx: &Context, run: &mut AgentRun) -> laravel::Result<()> {
         state: RunState::Finalizing
     })
     .await?;
-    jira_finish(ctx, run).await;
+    run_workflow(ctx, run, "run.completed").await;
     workspace::teardown(run).await;
     workspace::release_worktree(&ctx.agents, run).await;
     update!(run {
@@ -449,7 +456,7 @@ async fn resume_prompt(run_id: i64) -> laravel::Result<String> {
 
 /// The ticket's live Jira status, falling back to the one stored at the last poll.
 async fn live_status(ctx: &Context, ticket: &Ticket) -> String {
-    jira::status(&ctx.jira, &ticket.jira_key)
+    jira::status(&ctx.jira().await, &ticket.jira_key)
         .await
         .unwrap_or_else(|_| ticket.jira_status.clone())
 }
@@ -463,7 +470,7 @@ async fn first_prompt_context(ctx: &Context, run: &AgentRun, review: &str) -> St
             ticket.jira_key,
             live_status(ctx, &ticket).await
         ));
-        if let Ok(comments) = jira::comments(&ctx.jira, &ticket.jira_key, 15).await
+        if let Ok(comments) = jira::comments(&ctx.jira().await, &ticket.jira_key, 15).await
             && !comments.is_empty()
         {
             out.push_str(&format!(
@@ -479,40 +486,46 @@ async fn first_prompt_context(ctx: &Context, run: &AgentRun, review: &str) -> St
     out
 }
 
-/// Statuses a ticket may have to pass through to reach the start or review status.
-async fn transition_via() -> Vec<String> {
-    Setting::string("jira.transition.via", DEFAULT_VIA)
-        .await
-        .unwrap_or_else(|_| DEFAULT_VIA.into())
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
+pub use crate::connectors::DEFAULT_VIA;
 
-/// The default path of the team's workflow: Entwurf, Ready for Development, In Arbeit, Review.
-pub const DEFAULT_VIA: &str = "Ready for Development,In Arbeit";
-
-async fn jira_start(ctx: &Context, run: &AgentRun) {
-    for ticket in run.tickets().await.unwrap_or_default() {
-        jira_start_ticket(ctx, run, &ticket).await;
+/// Runs the workflow steps of the connectors for an event, in order. A step that fails only leaves a note on the run:
+/// a Jira or GitLab problem must not fail the work the agent did.
+async fn run_workflow(ctx: &Context, run: &AgentRun, event: &str) {
+    for step in connectors::steps_for(event).await {
+        match step.action.as_str() {
+            "jira.transition" => {
+                for ticket in run.tickets().await.unwrap_or_default() {
+                    jira_transition(ctx, run, &ticket, &step).await;
+                }
+            }
+            "jira.comment_findings" => {
+                for ticket in run.tickets().await.unwrap_or_default() {
+                    jira_comment_findings(ctx, run, &ticket, &step).await;
+                }
+            }
+            "gitlab.open_merge_request" => open_merge_request(ctx, run).await,
+            other => tracing::warn!(action = other, "Unknown workflow action"),
+        }
     }
 }
 
-async fn jira_start_ticket(ctx: &Context, run: &AgentRun, ticket: &Ticket) {
-    let target = Setting::string("jira.transition.start", "In Arbeit")
-        .await
-        .unwrap_or_else(|_| "In Arbeit".into());
+fn triage_kind(run: &AgentRun) -> &str {
+    run.triage
+        .as_ref()
+        .and_then(|t| t["kind"].as_str())
+        .unwrap_or("implement")
+}
+
+async fn jira_transition(ctx: &Context, run: &AgentRun, ticket: &Ticket, step: &Step) {
+    let Some(target) = step.param("to") else { return };
     let status = live_status(ctx, ticket).await;
     if status.eq_ignore_ascii_case(&target) {
-        tracing::debug!(ticket = %ticket.jira_key, status, "Ticket already in the start status");
+        tracing::debug!(ticket = %ticket.jira_key, status, "Ticket already in the target status");
         return;
     }
-    // Rework on a ticket that is already in review must not move it backwards.
-    let skip = Setting::string("jira.skip_start_statuses", "Review")
-        .await
-        .unwrap_or_default();
-    if jira::status_in(&status, &skip) {
+    if let Some(skip) = step.param("skip_if_in")
+        && jira::status_in(&status, &skip)
+    {
         let _ = stream::note(
             run,
             "jira",
@@ -521,7 +534,26 @@ async fn jira_start_ticket(ctx: &Context, run: &AgentRun, ticket: &Ticket) {
         .await;
         return;
     }
-    match jira::transition_via(&ctx.jira, &ticket.jira_key, &target, &transition_via().await).await {
+    if step.flag("skip_unless_commits") && triage_kind(run) == "implement" && commits_ahead(run).await == Some(0) {
+        let _ = stream::note(
+            run,
+            "jira",
+            &format!(
+                "No commits on the branch, so {} keeps its Jira status.",
+                ticket.jira_key
+            ),
+        )
+        .await;
+        return;
+    }
+    match jira::transition_via(
+        &ctx.jira().await,
+        &ticket.jira_key,
+        &target,
+        &connectors::transition_via().await,
+    )
+    .await
+    {
         Ok(true) => tracing::info!(ticket = %ticket.jira_key, from = status, to = %target, "Jira transition done"),
         Ok(false) => {
             let _ = stream::note(
@@ -537,65 +569,34 @@ async fn jira_start_ticket(ctx: &Context, run: &AgentRun, ticket: &Ticket) {
     }
 }
 
-async fn jira_finish(ctx: &Context, run: &AgentRun) {
-    for ticket in run.tickets().await.unwrap_or_default() {
-        jira_finish_ticket(ctx, run, &ticket).await;
+async fn jira_comment_findings(ctx: &Context, run: &AgentRun, ticket: &Ticket, step: &Step) {
+    let kinds = step.param("kinds").unwrap_or_else(|| "explore".into());
+    if !kinds.split(',').any(|k| k.trim() == triage_kind(run)) {
+        return;
+    }
+    let result = run.result.clone().unwrap_or_default();
+    let text = result["findings_md"]
+        .as_str()
+        .or_else(|| result["summary_md"].as_str())
+        .unwrap_or_default();
+    if text.is_empty() {
+        return;
+    }
+    match jira::comment(&ctx.jira().await, &ticket.jira_key, text).await {
+        Ok(_) => tracing::info!(ticket = %ticket.jira_key, chars = text.len(), "Findings posted to Jira"),
+        Err(e) => {
+            let _ = stream::note(run, "jira", &format!("Comment failed: {e}")).await;
+        }
     }
 }
 
-async fn jira_finish_ticket(ctx: &Context, run: &AgentRun, ticket: &Ticket) {
-    let target = Setting::string("jira.transition.review", "Review")
-        .await
-        .unwrap_or_else(|_| "Review".into());
-    let triage_kind = run
-        .triage
-        .as_ref()
-        .and_then(|t| t["kind"].as_str())
-        .unwrap_or("implement");
-    if triage_kind == "explore" {
-        let result = run.result.clone().unwrap_or_default();
-        let text = result["findings_md"]
-            .as_str()
-            .or_else(|| result["summary_md"].as_str())
-            .unwrap_or_default();
-        if !text.is_empty() {
-            match jira::comment(&ctx.jira, &ticket.jira_key, text).await {
-                Ok(_) => tracing::info!(ticket = %ticket.jira_key, chars = text.len(), "Findings posted to Jira"),
-                Err(e) => {
-                    let _ = stream::note(run, "jira", &format!("Comment failed: {e}")).await;
-                }
-            }
-        }
-    }
-    if live_status(ctx, ticket).await.eq_ignore_ascii_case(&target) {
+/// Pushes the run's branch. GitLab opens a merge request for a new branch.
+async fn open_merge_request(ctx: &Context, run: &AgentRun) {
+    if triage_kind(run) != "implement" || commits_ahead(run).await == Some(0) {
         return;
     }
-    // An implement run that committed nothing has nothing to review: do not move the ticket.
-    if triage_kind == "implement" && commits_ahead(run).await == Some(0) {
-        let _ = stream::note(
-            run,
-            "jira",
-            &format!(
-                "No commits on the branch, so {} keeps its Jira status.",
-                ticket.jira_key
-            ),
-        )
-        .await;
-        return;
-    }
-    match jira::transition_via(&ctx.jira, &ticket.jira_key, &target, &transition_via().await).await {
-        Ok(true) => tracing::info!(ticket = %ticket.jira_key, to = %target, "Jira transition done"),
-        Ok(false) => {
-            let _ = stream::note(
-                run,
-                "jira",
-                &format!("No transition to '{target}' available for {}", ticket.jira_key),
-            )
-            .await;
-        }
-        Err(e) => {
-            let _ = stream::note(run, "jira", &format!("Transition to '{target}' failed: {e}")).await;
-        }
+    if let Err(e) = crate::agents::publish::push_branch(&ctx.agents, run.clone()).await {
+        let _ = stream::note(run, "gitlab", &format!("Push failed: {e}")).await;
     }
 }
 
@@ -650,13 +651,19 @@ async fn run_agent(
         .worktree_path
         .clone()
         .ok_or_else(|| laravel::Error::msg("run has no worktree"))?;
-    let mut child = Command::new(ctx.agents.claude())
+    let mut command = Command::new(ctx.agents.claude());
+    command
         .args(&args)
         .current_dir(&cwd)
         .process_group(0)
         .env_remove("JIRA_API_TOKEN")
         .env_remove("JIRA_EMAIL")
-        .env_remove("DATABASE_URL")
+        .env_remove("DATABASE_URL");
+    // The agent's own `glab` calls use the connector's token too.
+    if let Some(token) = connectors::gitlab_token().await {
+        command.env("GITLAB_TOKEN", token);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

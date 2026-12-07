@@ -7,6 +7,8 @@ import { defineConfig } from 'vite-plus';
 import { mockInertia } from './mock/plugin';
 
 export default defineConfig({
+    // Own dependency cache, so it does not clash with the other Vite servers (504 Outdated Optimize Dep).
+    cacheDir: fileURLToPath(new URL('./node_modules/.vite-mock', import.meta.url)),
     plugins: [mockInertia(), inertia(), vue(), tailwindcss()],
     resolve: { alias: { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) } },
     server: { host: 'localhost', port: 5174, strictPort: true, open: true },

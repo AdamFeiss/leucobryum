@@ -1,5 +1,5 @@
 // Mock versions of the Rust handlers: same URLs, same props, state kept in memory.
-import { createState, makeTicket, type RunData, type State } from './data';
+import { catalog, createState, makeTicket, presetConfig, presetWorkflow, type RunData, type State } from './data';
 
 export let state: State = createState();
 export const reset = () => (state = createState());
@@ -123,6 +123,28 @@ export function get(path: string, query: URLSearchParams): Reply {
             .filter((l) => (!source || l.source === source) && matches([l.text, l.target], q))
             .slice(-500);
         return { component: 'Logs', props: { lines, sources, counts, filters: { q, source, level } } };
+    }
+    if (path === '/connectors') {
+        const connectors = Object.entries(catalog.kinds).map(([kind, def]) => ({
+            kind,
+            label: def.label,
+            connector: state.connectors[kind] ? { kind, ...state.connectors[kind] } : null,
+        }));
+        return {
+            component: 'Connectors',
+            props: {
+                catalog,
+                connectors,
+                detected: {
+                    jira: {
+                        source: 'environment (JIRA_*)',
+                        summary: 'https://example.atlassian.net as me@example.com',
+                    },
+                    gitlab: { source: 'glab login', summary: 'Logged in to gitlab.example.com as me' },
+                },
+                confirm: 'confirm',
+            },
+        };
     }
     if (path === '/gallery') {
         return { component: 'Gallery', props: {} };
@@ -250,6 +272,41 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         // Back to running once nothing is open any more, like the real server.
         if (data.run.state === 'waiting_input' && !data.inputs.some((i) => i.answer === null)) {
             data.run.state = 'running';
+        }
+        return { redirect: back };
+    }
+    if ((m = /^\/connectors\/(jira|gitlab)(?:\/(settings|token|workflow|workflow\/reset|remove))?$/.exec(path))) {
+        const [, kind, action] = m;
+        const c = state.connectors[kind];
+        if (!action) {
+            state.connectors[kind] ??= {
+                enabled: true,
+                config: presetConfig(kind),
+                token_set: false,
+                workflow: presetWorkflow(kind),
+            };
+            return { redirect: back };
+        }
+        if (!c) {
+            return { notFound: true };
+        }
+        if (action === 'remove') {
+            delete state.connectors[kind];
+        }
+        if (action === 'settings') {
+            Object.assign(c, { enabled: Boolean(body.enabled), config: { ...c.config, ...body.config } });
+        }
+        if (action === 'workflow/reset') {
+            c.workflow = presetWorkflow(kind);
+        }
+        if (action === 'workflow') {
+            c.workflow = body.steps;
+        }
+        if (action === 'token') {
+            if (body.confirm !== 'confirm') {
+                return { redirect: back, errors: { confirm: 'Type "confirm" to confirm.' } };
+            }
+            c.token_set = true;
         }
         return { redirect: back };
     }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InstanceSwitcher from '@/components/InstanceSwitcher.vue';
+import RuntimeErrors from '@/components/RuntimeErrors.vue';
 import {
     Sidebar,
     SidebarContent,
@@ -18,7 +19,7 @@ import {
 import { manageInstances, openInstance, shell } from '@/lib/shell';
 import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
 import { Link, usePage } from '@inertiajs/vue3';
-import { Inbox, LayoutDashboard, Monitor, Moon, Plus, ScrollText, Settings, Sun } from '@lucide/vue';
+import { Inbox, LayoutDashboard, Monitor, Moon, Plug, Plus, ScrollText, Settings, Sun } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 const page = usePage<{ instance: string | null }>();
@@ -36,6 +37,7 @@ const links = [
     { href: '/inbox', label: 'Inbox', icon: Inbox },
     { href: '/runs/new', label: 'New run', icon: Plus },
     { href: '/logs', label: 'Logs', icon: ScrollText },
+    { href: '/connectors', label: 'Connectors', icon: Plug },
     { href: '/settings', label: 'Settings', icon: Settings },
 ];
 const theme = ref<Theme>(getTheme());
@@ -43,6 +45,7 @@ const cycle = () => {
     theme.value = nextTheme(theme.value);
     setTheme(theme.value);
 };
+const themeLabel = computed(() => theme.value.charAt(0).toUpperCase() + theme.value.slice(1));
 const icon = computed(() => ({ dark: Moon, light: Sun, system: Monitor })[theme.value]);
 const path = computed(() => page.url.split('?')[0]);
 const active = (href: string) => (href === '/' ? path.value === '/' : path.value.startsWith(href));
@@ -87,11 +90,11 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton
-                            :tooltip="`Theme: ${theme}`"
+                            :tooltip="`Theme: ${themeLabel}`"
                             @click="cycle"
                         >
                             <component :is="icon" />
-                            <span>Theme: {{ theme }}</span>
+                            <span>Theme: {{ themeLabel }}</span>
                         </SidebarMenuButton>
                     </SidebarMenuItem>
                 </SidebarMenu>
@@ -105,5 +108,6 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
             </header>
             <slot />
         </SidebarInset>
+        <RuntimeErrors />
     </SidebarProvider>
 </template>

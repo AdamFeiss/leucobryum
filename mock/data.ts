@@ -1,5 +1,5 @@
 // In-memory mock state for the UI dev server. Shapes mirror what the Rust handlers send.
-import type { InputRequest, Run, RunEvent, RunTask, Ticket } from '../resources/js/types';
+import type { InputRequest, Run, RunEvent, RunTask, Ticket, WorkflowStep } from '../resources/js/types';
 
 export interface LogLine {
     ts: number;
@@ -28,6 +28,10 @@ export interface State {
     runs: RunData[];
     logs: LogLine[];
     settings: Record<string, string | number | boolean>;
+    connectors: Record<
+        string,
+        { enabled: boolean; config: Record<string, string>; token_set: boolean; workflow: WorkflowStep[] }
+    >;
 }
 
 const minutes = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
@@ -162,6 +166,95 @@ const COMMON_EVENTS: Raw[] = [
         "One test fails because the factory has no description. Next I fix the factory.\n\n```php\n'description' => fake()->sentence(),\n```",
     ),
 ];
+
+// Mirrors `connectors::catalog()` of the Rust server.
+export const catalog = {
+    events: [
+        { id: 'run.started', label: 'A run starts working' },
+        { id: 'run.completed', label: 'A run completes' },
+    ],
+    kinds: {
+        jira: {
+            label: 'Jira',
+            config: [
+                { key: 'base_url', label: 'Address', placeholder: 'https://example.atlassian.net' },
+                { key: 'email', label: 'Account email', placeholder: 'me@example.com' },
+                { key: 'jql', label: 'Tickets to poll (JQL)', wide: true },
+                { key: 'transition_via', label: 'Statuses a ticket may pass through', wide: true },
+            ],
+            token_label: 'API token',
+            actions: [
+                {
+                    id: 'jira.transition',
+                    label: 'Move the ticket to a status',
+                    params: [
+                        { key: 'to', label: 'Status' },
+                        { key: 'skip_if_in', label: 'Leave the ticket alone when it is in', placeholder: 'Review' },
+                        { key: 'skip_unless_commits', label: 'Skip an implement run without commits', type: 'bool' },
+                    ],
+                },
+                {
+                    id: 'jira.comment_findings',
+                    label: 'Comment the findings on the ticket',
+                    params: [{ key: 'kinds', label: 'Run kinds', placeholder: 'explore' }],
+                },
+            ],
+        },
+        gitlab: {
+            label: 'GitLab',
+            config: [{ key: 'host', label: 'Host (empty: from the repository)', placeholder: 'gitlab.example.com' }],
+            token_label: 'Access token',
+            actions: [
+                { id: 'gitlab.open_merge_request', label: 'Push the branch and open a merge request', params: [] },
+            ],
+        },
+    },
+};
+
+export const presetWorkflow = (kind: string): WorkflowStep[] =>
+    kind === 'jira'
+        ? [
+              {
+                  id: 'start',
+                  event: 'run.started',
+                  action: 'jira.transition',
+                  enabled: true,
+                  params: { to: 'In Arbeit', skip_if_in: 'Review' },
+              },
+              {
+                  id: 'findings',
+                  event: 'run.completed',
+                  action: 'jira.comment_findings',
+                  enabled: true,
+                  params: { kinds: 'explore' },
+              },
+              {
+                  id: 'review',
+                  event: 'run.completed',
+                  action: 'jira.transition',
+                  enabled: true,
+                  params: { to: 'Review', skip_unless_commits: true },
+              },
+          ]
+        : [
+              {
+                  id: 'merge-request',
+                  event: 'run.completed',
+                  action: 'gitlab.open_merge_request',
+                  enabled: false,
+                  params: {},
+              },
+          ];
+
+export const presetConfig = (kind: string): Record<string, string> =>
+    kind === 'jira'
+        ? {
+              base_url: '',
+              email: '',
+              jql: 'assignee = currentUser() AND statusCategory != Done AND issuetype != Epic ORDER BY updated DESC',
+              transition_via: 'Ready for Development,In Arbeit',
+          }
+        : { host: '' };
 
 export function createState(): State {
     const tickets: Inbox[] = [];
@@ -398,14 +491,10 @@ export function createState(): State {
         tickets,
         runs,
         logs,
+        connectors: {},
         settings: {
-            jql: 'project = AUGDEV AND assignee = currentUser() AND statusCategory != Done',
             max_concurrent: 2,
             stall_minutes: 5,
-            transition_start: 'In Arbeit',
-            transition_review: 'Review',
-            skip_start_statuses: 'Review',
-            transition_via: 'Ready for Development,In Arbeit',
             allowed_tools: 'Read,Grep,Glob,Edit,Write,Bash(git:*)',
             yolo: false,
         },

@@ -92,7 +92,7 @@ const empty = computed(() => props.lines.length === 0);
 </script>
 
 <template>
-    <main class="mx-auto max-w-screen-2xl space-y-4 p-6">
+    <main class="space-y-4 p-6">
         <header class="flex flex-wrap items-center gap-2">
             <h1 class="mr-2 text-xl font-semibold">Logs</h1>
             <Input

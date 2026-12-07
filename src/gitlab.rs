@@ -119,15 +119,28 @@ pub fn summarize_discussions(discussions: &Value) -> String {
     out
 }
 
-/// GitLab access through the `glab` CLI, which already holds the user's login. The runner never sees a token.
+/// GitLab access through the `glab` CLI. `glab` uses the login it already holds, unless the GitLab connector has a
+/// token: then the token goes to `glab` in `GITLAB_TOKEN`.
 pub struct GitLab {
     pub glab: String,
+    pub token: Option<String>,
 }
 
 impl GitLab {
+    pub async fn new(glab: String) -> Self {
+        Self {
+            glab,
+            token: crate::connectors::gitlab_token().await,
+        }
+    }
+
     async fn api(&self, host: &str, endpoint: &str) -> laravel::Result<Value> {
-        let out = Command::new(&self.glab)
-            .args(["api", "--hostname", host, endpoint])
+        let mut command = Command::new(&self.glab);
+        command.args(["api", "--hostname", host, endpoint]);
+        if let Some(token) = &self.token {
+            command.env("GITLAB_TOKEN", token);
+        }
+        let out = command
             .output()
             .await
             .map_err(|e| laravel::Error::msg(format!("cannot run {}: {e}", self.glab)))?;

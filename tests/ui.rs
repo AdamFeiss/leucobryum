@@ -136,11 +136,8 @@ async fn settings_round_trip(app: Application) -> laravel::Result<()> {
 
     app.post("/settings")
         .form([
-            ("jql", "assignee = currentUser()"),
             ("max_concurrent", "3"),
             ("stall_minutes", "9"),
-            ("transition_start", "Doing"),
-            ("transition_review", "Done"),
             ("allowed_tools", "Read"),
             ("yolo", "true"),
         ])
@@ -149,11 +146,10 @@ async fn settings_round_trip(app: Application) -> laravel::Result<()> {
 
     assert_eq!(Setting::number("agents.max_concurrent", 0).await?, 3);
     assert!(Setting::bool("agents.yolo", false).await?);
-    assert_eq!(Setting::string("jira.transition.start", "").await?, "Doing");
     app.get("/settings")
         .await
         .assert_inertia()
-        .equals("settings.jql", "assignee = currentUser()");
+        .equals("settings.stall_minutes", 9);
     Ok(())
 }
 
@@ -161,11 +157,8 @@ async fn settings_round_trip(app: Application) -> laravel::Result<()> {
 async fn settings_reject_a_zero_concurrency_cap(app: Application) -> laravel::Result<()> {
     app.post("/settings")
         .form([
-            ("jql", "x"),
             ("max_concurrent", "0"),
             ("stall_minutes", "5"),
-            ("transition_start", "a"),
-            ("transition_review", "b"),
             ("allowed_tools", "Read"),
         ])
         .await;

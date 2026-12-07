@@ -61,7 +61,7 @@ const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
 </script>
 
 <template>
-    <main class="mx-auto max-w-screen-2xl space-y-4 p-6">
+    <main class="space-y-4 p-6">
         <header class="flex items-center justify-between">
             <h1 class="text-xl font-semibold">Inbox</h1>
             <Button
@@ -131,46 +131,47 @@ const sync = () => router.post('/inbox/sync', {}, { preserveScroll: true });
                 </Button>
             </template>
         </div>
-
-        <Card
-            v-for="ticket in tickets"
-            :key="ticket.id"
-            :class="selected.includes(ticket.id) && 'ring-primary ring-2'"
-            @dblclick="toggleCard(ticket, $event)"
-        >
-            <CardHeader>
-                <CardTitle class="flex items-center gap-2">
-                    <Checkbox
-                        :modelValue="selected.includes(ticket.id)"
-                        :aria-label="`Select ${ticket.jira_key}`"
-                        @update:model-value="toggle(ticket.id, $event)"
-                    />
-                    <a
-                        :href="ticket.url"
-                        target="_blank"
-                        rel="noopener"
-                        class="underline"
+        <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+            <Card
+                v-for="ticket in tickets"
+                :key="ticket.id"
+                :class="selected.includes(ticket.id) && 'ring-primary ring-2'"
+                @dblclick="toggleCard(ticket, $event)"
+            >
+                <CardHeader>
+                    <CardTitle class="flex items-center gap-2">
+                        <Checkbox
+                            :modelValue="selected.includes(ticket.id)"
+                            :aria-label="`Select ${ticket.jira_key}`"
+                            @update:model-value="toggle(ticket.id, $event)"
+                        />
+                        <a
+                            :href="ticket.url"
+                            target="_blank"
+                            rel="noopener"
+                            class="underline"
+                        >
+                            {{ ticket.jira_key }}
+                        </a>
+                        <Badge variant="secondary">{{ ticket.jira_status }}</Badge>
+                    </CardTitle>
+                    <CardDescription>{{ ticket.summary }}</CardDescription>
+                </CardHeader>
+                <CardContent class="flex gap-2">
+                    <Button
+                        variant="default"
+                        @click="act(ticket, 'approve')"
                     >
-                        {{ ticket.jira_key }}
-                    </a>
-                    <Badge variant="secondary">{{ ticket.jira_status }}</Badge>
-                </CardTitle>
-                <CardDescription>{{ ticket.summary }}</CardDescription>
-            </CardHeader>
-            <CardContent class="flex gap-2">
-                <Button
-                    variant="default"
-                    @click="act(ticket, 'approve')"
-                >
-                    Start agent
-                </Button>
-                <Button
-                    variant="outline"
-                    @click="act(ticket, 'dismiss')"
-                >
-                    Dismiss
-                </Button>
-            </CardContent>
-        </Card>
+                        Start agent
+                    </Button>
+                    <Button
+                        variant="outline"
+                        @click="act(ticket, 'dismiss')"
+                    >
+                        Dismiss
+                    </Button>
+                </CardContent>
+            </Card>
+        </div>
     </main>
 </template>

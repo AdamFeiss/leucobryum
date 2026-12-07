@@ -7,6 +7,8 @@ import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
+    // Own dependency cache: Vite servers that share one overwrite each other's optimized dependencies (504 Outdated Optimize Dep).
+    cacheDir: fileURLToPath(new URL('./node_modules/.vite-launcher', import.meta.url)),
     root: fileURLToPath(new URL('./launcher', import.meta.url)),
     base: './',
     plugins: [vue(), tailwindcss()],

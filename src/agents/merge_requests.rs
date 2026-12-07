@@ -15,7 +15,7 @@ fn is_final(state: &str) -> bool {
 /// Asks GitLab for the state of every run's merge request that is not final yet. Returns how many changed.
 pub async fn refresh(agents: &Agents) -> laravel::Result<usize> {
     let runs = AgentRun::query().order_by(AgentRun::id.desc()).limit(200).get().await?;
-    let gitlab = GitLab { glab: agents.glab() };
+    let gitlab = GitLab::new(agents.glab()).await;
     let mut changed = 0;
     for mut run in runs {
         let Some(existing) = run.existing.clone() else { continue };

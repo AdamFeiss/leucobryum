@@ -75,7 +75,7 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
 </script>
 
 <template>
-    <main class="mx-auto max-w-screen-2xl space-y-4 p-6">
+    <main class="space-y-4 p-6">
         <header class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-col gap-2">
                 <h1 class="text-xl font-semibold">

@@ -59,3 +59,45 @@ export interface InputRequest {
 }
 
 export const TERMINAL = ['completed', 'failed', 'cancelled'];
+
+export interface WorkflowStep {
+    id: string;
+    event: string;
+    action: string;
+    enabled: boolean;
+    params: Record<string, string | boolean | null>;
+}
+
+export interface ConfigField {
+    key: string;
+    label: string;
+    placeholder?: string;
+    wide?: boolean;
+}
+
+export interface ParamField {
+    key: string;
+    label: string;
+    placeholder?: string;
+    type?: 'bool';
+}
+
+export interface ConnectorKind {
+    label: string;
+    config: ConfigField[];
+    token_label: string;
+    actions: { id: string; label: string; params: ParamField[] }[];
+}
+
+export interface Catalog {
+    events: { id: string; label: string }[];
+    kinds: Record<string, ConnectorKind>;
+}
+
+export interface ConnectorState {
+    kind: string;
+    enabled: boolean;
+    config: Record<string, string>;
+    token_set: boolean;
+    workflow: WorkflowStep[];
+}

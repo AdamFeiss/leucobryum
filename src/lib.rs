@@ -1,6 +1,7 @@
 pub mod agents;
 mod app;
 pub mod config;
+pub mod connectors;
 mod console;
 pub mod events;
 pub mod gitlab;

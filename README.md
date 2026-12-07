@@ -79,7 +79,7 @@ Settings from `<root>/.jar/.env` override the defaults. The options above overri
    `report_progress`, `ask_user`, `submit_result` and the permission prompt `approve`. Anything outside the allowed-tools
    list asks you in the UI.
 6. **Jira**: the ticket moves to the start status when work begins and to the review status when it ends.
-   `explore` tickets also get a comment with the findings. Statuses are settings.
+   `explore` tickets also get a comment with the findings. The statuses and steps are the workflow of the Jira connector (see Connectors).
 
 Runs are controlled through `desired_state` in the database. The supervisor reconciles, so a restart loses no state.
 Stopping the supervisor pauses running agents and kills their processes; they resume on the next start.
@@ -162,9 +162,34 @@ Empty lists and `null` values have no shape, so a real database with a few runs 
 
 `cargo run -- jira:sync` polls once. Tests: `cargo test`, `npm run types:check`.
 
+## Connectors
+
+The **Connectors** page sets up the services the runner works with, per instance: Jira and GitLab. Each connector has three parts, each with its own form:
+
+| Part        | What it holds                                                                                                                                                                                                                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings    | Non-secret values: Jira address, account email, the JQL, the statuses a ticket may pass through; the GitLab host. Also an on/off switch.                                                                                                                                                                          |
+| Credentials | The token. It is stored encrypted with `APP_KEY` in the instance database and is never sent back to the browser (the page only shows "stored"). A new token needs its own submission and a confirmation word: the instance name, or `confirm` when there is no instance. A saved token applies without a restart. |
+| Workflow    | An ordered list of steps: **when** (a run starts working, a run completes) **then** an action of the connector, with its settings. Steps can be switched off, reordered, added and removed. "Reset to preset" restores the starting workflow.                                                                     |
+
+Actions today:
+
+| Connector | Action                                   | Settings                                                                                                       |
+| --------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Jira      | Move the ticket to a status              | status; leave the ticket alone when it is in these statuses; skip an implement run without commits             |
+| Jira      | Comment the findings on the ticket       | run kinds (default `explore`)                                                                                  |
+| GitLab    | Push the branch and open a merge request | none; GitLab opens the merge request for a new branch, and a branch with an open merge request is only updated |
+
+A new connector starts with the workflow the runner used before connectors existed. For Jira that is: move to the start status when work begins (not when the ticket is in `Review`), comment the findings of an explore run, move to `Review` when it completes (not for an implement run without commits). The values come from the old settings and `JIRA_*`. For GitLab the merge request step starts **switched off**, because the branch was pushed by hand with the _Push & open MR_ button, which still works.
+
+On the Connectors page, a service that already works without a connector shows as **Working**, with what the runner found (`JIRA_*`, or the login `glab auth status` reports). "Manage here" turns it into a connector with those values; nothing changes until you edit it.
+
+Without a Jira connector the runner behaves as before: `JIRA_*` for the credentials and the preset workflow. A connector's token wins over `JIRA_API_TOKEN`; values the connector leaves empty are filled from `JIRA_*`. With a GitLab token, `glab` gets it as `GITLAB_TOKEN`, also in the agents' own `glab` calls; without one, `glab` keeps using its own login.
+The Settings page now only holds the agent settings (parallel agents, stall time, allowed tools, YOLO).
+
 ## Jira transitions
 
-Jira allows only the next step from a status (Entwurf goes to Ready for Development, not to In Arbeit). The runner walks through the statuses in the setting `jira.transition.via` (Settings page, default `Ready for Development,In Arbeit`) until the target status is offered. If no step fits, the runner posts nothing and reports it.
+Jira allows only the next step from a status (Entwurf goes to Ready for Development, not to In Arbeit). The runner walks through the statuses in the Jira connector's setting "Statuses a ticket may pass through" (default `Ready for Development,In Arbeit`) until the target status is offered. If no step fits, the runner posts nothing and reports it.
 
 ## Notes
 

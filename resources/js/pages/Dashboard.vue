@@ -46,7 +46,7 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
 </script>
 
 <template>
-    <main class="mx-auto max-w-[1800px] p-6">
+    <main class="p-6">
         <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_26rem]">
             <section class="min-w-0 space-y-4">
                 <Link
@@ -80,7 +80,7 @@ const needsYou = (run: Run) => run.state === 'waiting_input' || run.stalled;
                     No runs yet. Approve a ticket in the inbox or start a new run.
                 </p>
 
-                <div class="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                     <Card
                         v-for="run in runs"
                         :key="run.id"

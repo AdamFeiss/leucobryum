@@ -11,13 +11,8 @@ import { useForm } from '@inertiajs/vue3';
 defineOptions({ layout: AppLayout });
 const props = defineProps<{
     settings: {
-        jql: string;
         max_concurrent: number;
         stall_minutes: number;
-        transition_start: string;
-        transition_review: string;
-        skip_start_statuses: string;
-        transition_via: string;
         allowed_tools: string;
         yolo: boolean;
     };
@@ -35,43 +30,7 @@ const form = useForm({ ...props.settings });
                     class="space-y-4"
                     @submit.prevent="form.post('/settings', { preserveScroll: true })"
                 >
-                    <div class="space-y-1.5">
-                        <Label>Jira JQL</Label>
-                        <Textarea
-                            v-model="form.jql"
-                            rows="3"
-                            class="font-mono text-xs"
-                        />
-                    </div>
                     <div class="grid grid-cols-2 gap-3">
-                        <div class="space-y-1.5">
-                            <Label>Status when an agent starts</Label>
-                            <Input v-model="form.transition_start" />
-                        </div>
-                        <div class="space-y-1.5">
-                            <Label>Status when an agent finishes</Label>
-                            <Input v-model="form.transition_review" />
-                        </div>
-                        <div class="col-span-2 space-y-1.5">
-                            <Label>
-                                Do not move a ticket to the start status when it is in one of these (comma separated)
-                            </Label>
-                            <Input
-                                v-model="form.skip_start_statuses"
-                                placeholder="Review"
-                            />
-                        </div>
-                        <div class="col-span-2 space-y-1.5">
-                            <Label>Statuses a ticket may pass through to reach those (in order, comma separated)</Label>
-                            <Input
-                                v-model="form.transition_via"
-                                placeholder="Ready for Development,In Arbeit"
-                            />
-                            <p class="text-muted-foreground text-xs">
-                                A ticket in "Entwurf" cannot go to "In Arbeit" directly. It goes to "Ready for
-                                Development" first.
-                            </p>
-                        </div>
                         <div class="space-y-1.5">
                             <Label>Max parallel agents</Label>
                             <Input
@@ -128,7 +87,7 @@ const form = useForm({ ...props.settings });
                     </Button>
                     <span
                         v-if="form.recentlySuccessful"
-                        class="text-sm"
+                        class="text-sm ml-2"
                     >
                         Saved.
                     </span>

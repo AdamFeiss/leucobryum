@@ -513,7 +513,7 @@ pub async fn existing_mr(agents: &Agents, repo: &str, key: &str) -> (Option<Mr>,
     let Some((host, project)) = parse_remote(&url) else {
         return (None, String::new());
     };
-    let gitlab = GitLab { glab: agents.glab() };
+    let gitlab = GitLab::new(agents.glab()).await;
     let mrs = match gitlab.mrs_for(&host, &project, key).await {
         Ok(mrs) => mrs,
         Err(e) => return (None, format!("(Could not look up the merge request: {e})")),
