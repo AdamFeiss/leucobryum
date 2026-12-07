@@ -8,6 +8,8 @@
         "dev:vite": "vp dev",
         "dev:mock": "vp dev --config vite.mock.config.ts",
         "build": "vp build",
+        "storybook": "storybook dev -p 6006 --no-open",
+        "build:storybook": "storybook build -o dist-storybook",
         "dev:launcher": "vp dev --config vite.launcher.config.ts",
         "dev:ui": "concurrently --kill-others --names mock,launcher --prefix-colors magenta,cyan \"npm run dev:mock\" \"npm run dev:launcher\"",
         "mock:check": "node mock/check.mjs",
@@ -49,6 +51,7 @@
         "vue-stream-markdown": "^2.2.0"
     },
     "devDependencies": {
+        "@storybook/vue3-vite": "^11.0.2",
         "@types/node": "^22.13.5",
         "@vitejs/plugin-vue": "^6.1.1",
         "@vue/eslint-config-typescript": "^14.9.0",
@@ -60,6 +63,7 @@
         "nodemon": "3.1.11",
         "prettier": "^3.10.2",
         "prettier-plugin-organize-imports": "^4.3.0",
+        "storybook": "^11.0.2",
         "vite-plus": "1.8.0",
         "vue-tsc": "^3.3.14"
     },

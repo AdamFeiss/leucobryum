@@ -6,3 +6,4 @@ bootstrap/ssr/
 dist-launcher/
 resources/views/
 package-lock.json
+dist-storybook/

@@ -22,6 +22,7 @@
         "vite.launcher.config.ts",
         "mock/**/*.ts",
         "launcher/**/*.ts",
-        "launcher/**/*.vue"
+        "launcher/**/*.vue",
+        ".storybook/*.ts"
     ]
 }

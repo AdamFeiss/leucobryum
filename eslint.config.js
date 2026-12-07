@@ -7,7 +7,17 @@ export default defineConfigWithVueTs(
     vueTsConfigs.recommended,
     prettier,
     {
-        ignores: ['node_modules', 'target', 'public', 'storage', 'bootstrap/ssr', 'dist-launcher', 'resources/views'],
+        ignores: [
+            'node_modules',
+            'target',
+            'public',
+            'storage',
+            'bootstrap/ssr',
+            'dist-launcher',
+            'dist-storybook',
+            'storybook-static',
+            'resources/views',
+        ],
     },
     {
         rules: {
