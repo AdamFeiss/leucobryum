@@ -64,10 +64,10 @@ const form = useForm({ ...props.settings });
                             class="mt-0.5"
                         />
                         <div class="space-y-1">
-                            <Label for="yolo">YOLO mode</Label>
+                            <Label for="yolo">ICBA mode</Label>
                             <p class="text-muted-foreground text-xs">
-                                Agents run every tool without asking, including any shell command. The list above is
-                                ignored. Applies to runs that start or resume after saving.
+                                I can't be asked lmao. Agents run every tool without asking, including any shell
+                                command. The list above is ignored. Applies to runs that start or resume after saving.
                             </p>
                         </div>
                     </div>
