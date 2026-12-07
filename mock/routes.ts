@@ -217,6 +217,28 @@ export function post(path: string, body: Record<string, any>, back: string): Rep
         state.runs.push(data);
         return { redirect: `/runs/${id}` };
     }
+    if ((m = /^\/runs\/(\d+)\/update$/.exec(path))) {
+        const data = find(m[1]);
+        if (!data) {
+            return { notFound: true };
+        }
+        if (!clean(body.prompt)) {
+            return { redirect: back, errors: { prompt: 'The prompt field is required.' } };
+        }
+        const repo = clean(body.repo);
+        data.run.prompt = String(body.prompt);
+        data.run.triage = repo
+            ? { repo, kind: String(body.kind ?? 'implement'), app: clean(body.app) || null, plan: '' }
+            : null;
+        if (body.restart) {
+            Object.assign(data.run, { state: 'approved', desired_state: 'run', error: null });
+        }
+        return { redirect: back };
+    }
+    if ((m = /^\/runs\/(\d+)\/delete$/.exec(path))) {
+        state.runs = state.runs.filter((d) => String(d.run.id) !== m![1]);
+        return { redirect: '/' };
+    }
     if ((m = /^\/runs\/(\d+)\/(pause|resume|cancel|retry|push|editor)$/.exec(path))) {
         const data = find(m[1]);
         if (!data) {

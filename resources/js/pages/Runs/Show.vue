@@ -4,6 +4,7 @@ import { CodeBlock, CodeBlockActions, CodeBlockCopyButton } from '@/components/a
 import { MessageResponse } from '@/components/ai-elements/message';
 import BranchLink from '@/components/BranchLink.vue';
 import LinkifyBranch from '@/components/LinkifyBranch.vue';
+import RunEditForm from '@/components/RunEditForm.vue';
 import StateBadge from '@/components/StateBadge.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -70,6 +71,14 @@ const free = ref<Record<number, string>>({});
 
 const canPause = computed(() => props.run.state === 'running' || props.run.state === 'waiting_input');
 const canResume = computed(() => props.run.state === 'paused' && props.run.desired_state !== 'run');
+const editing = ref(false);
+const canEdit = computed(() => ['approved', 'failed', 'cancelled'].includes(props.run.state));
+const canDelete = computed(() => canEdit.value || props.run.state === 'completed');
+const destroy = () => {
+    if (window.confirm(`Delete run #${props.run.id}? Its worktree and history are removed.`)) {
+        post('delete');
+    }
+};
 const canCancel = computed(() => !finished.value);
 const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.desired_state === 'run');
 </script>
@@ -139,7 +148,7 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
                     Resume
                 </Button>
                 <Button
-                    v-if="run.state === 'failed'"
+                    v-if="run.state === 'failed' || run.state === 'cancelled'"
                     variant="default"
                     @click="post('retry')"
                 >
@@ -175,6 +184,20 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
                     {{ run.existing?.mr ? 'Push update' : 'Push & open MR' }}
                 </Button>
                 <Button
+                    v-if="canEdit"
+                    variant="outline"
+                    @click="editing = !editing"
+                >
+                    Edit
+                </Button>
+                <Button
+                    v-if="canDelete"
+                    variant="destructive"
+                    @click="destroy"
+                >
+                    Delete
+                </Button>
+                <Button
                     v-if="canCancel"
                     variant="destructive"
                     @click="post('cancel')"
@@ -183,6 +206,13 @@ const pausedWaiting = computed(() => props.run.state === 'paused' && props.run.d
                 </Button>
             </div>
         </header>
+
+        <RunEditForm
+            v-if="editing && canEdit"
+            :run="run"
+            @done="editing = false"
+            @cancel="editing = false"
+        />
 
         <p
             v-if="run.error"

@@ -264,3 +264,55 @@ fn the_merge_request_address_is_found_in_gitlabs_push_output() {
     );
     assert_eq!(mr_in_output("Everything up-to-date"), None);
 }
+
+#[laravel::test]
+async fn a_failed_run_can_be_edited_and_restarted(app: Application) -> laravel::Result<()> {
+    let mut run = AgentRun::factory().create().await?;
+    update!(run {
+        state: RunState::Failed,
+        error: Some("not a git repository".to_string())
+    })
+    .await?;
+
+    app.post(format!("/runs/{}/update", run.id))
+        .form([("prompt", "New prompt"), ("repo", " /home/me/app "), ("restart", "1")])
+        .await;
+
+    let run = AgentRun::find_or_fail(run.id).await?;
+    assert_eq!(run.prompt, "New prompt");
+    assert_eq!(run.triage.unwrap()["repo"], "/home/me/app");
+    assert_eq!((run.state, run.error), (RunState::Approved, None));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_running_run_cannot_be_edited_or_deleted(app: Application) -> laravel::Result<()> {
+    let mut run = AgentRun::factory().create().await?;
+    update!(run {
+        state: RunState::Running
+    })
+    .await?;
+
+    app.post(format!("/runs/{}/update", run.id))
+        .form([("prompt", "Changed")])
+        .await
+        .assert_status(422);
+    app.post(format!("/runs/{}/delete", run.id)).await.assert_status(422);
+
+    assert_ne!(AgentRun::find_or_fail(run.id).await?.prompt, "Changed");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failed_run_can_be_deleted(app: Application) -> laravel::Result<()> {
+    let mut run = AgentRun::factory().create().await?;
+    update!(run {
+        state: RunState::Failed
+    })
+    .await?;
+
+    app.post(format!("/runs/{}/delete", run.id)).await.assert_redirect();
+
+    assert!(AgentRun::find(run.id).await?.is_none());
+    Ok(())
+}

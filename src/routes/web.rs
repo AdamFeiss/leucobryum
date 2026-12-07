@@ -20,6 +20,8 @@ pub fn routes(route: &mut Router) {
     route.post("/runs/{agent_run}/resume", runs::resume);
     route.post("/runs/{agent_run}/cancel", runs::cancel);
     route.post("/runs/{agent_run}/retry", runs::retry);
+    route.post("/runs/{agent_run}/update", runs::update);
+    route.post("/runs/{agent_run}/delete", runs::destroy);
     route.post("/runs/{agent_run}/push", runs::push);
     route.post("/runs/{agent_run}/editor", runs::open_editor);
     route.post("/runs/{agent_run}/inputs/{input_request}/answer", runs::answer);

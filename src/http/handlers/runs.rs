@@ -2,6 +2,7 @@ use laravel::config::Section;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 use serde_json::json;
 use tokio::process::Command;
 
@@ -9,7 +10,7 @@ pub use crate::agents::publish::mr_in_output;
 use crate::agents::publish::work_dir;
 use crate::agents::{publish, stream, workspace};
 use crate::config::services::Agents;
-use crate::models::{AgentRun, DesiredState, InputKind, InputRequest, RunEvent, RunState, RunTask, Ticket};
+use crate::models::{AgentRun, DesiredState, InboxState, InputKind, InputRequest, RunEvent, RunState, RunTask, Ticket};
 
 const EVENT_LIMIT: u64 = 400;
 
@@ -78,17 +79,102 @@ pub struct NewRun {
     kind: Option<String>,
 }
 
+/// The triage a form describes. No repo means triage has to run first.
+fn form_triage(form: &NewRun, plan: &str) -> Option<serde_json::Value> {
+    let repo = form.repo.as_deref().map(str::trim).filter(|r| !r.is_empty())?;
+    let app = form.app.as_deref().map(str::trim).filter(|a| !a.is_empty());
+    Some(json!({ "repo": repo, "kind": form.kind.as_deref().unwrap_or("implement"), "app": app, "plan": plan }))
+}
+
 /// A free-form run, not tied to a ticket. Giving a repo skips the triage step.
 pub async fn store(Valid(form): Valid<NewRun>) -> laravel::Result<Redirect> {
-    let triage = form.repo.filter(|r| !r.trim().is_empty()).map(|repo| {
-        json!({ "repo": repo.trim(), "kind": form.kind.as_deref().unwrap_or("implement"), "app": form.app.filter(|a| !a.trim().is_empty()), "plan": "" })
-    });
+    let triage = form_triage(&form, "");
     let run = create!(AgentRun {
         prompt: form.prompt,
         triage
     })
     .await?;
     Ok(Redirect::to(format!("/runs/{}", run.id)))
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct EditRun {
+    #[validate(required)]
+    prompt: String,
+    repo: Option<String>,
+    app: Option<String>,
+    kind: Option<String>,
+    restart: Option<bool>,
+}
+
+/// States in which a run can be edited: nothing is working on it.
+fn editable(state: RunState) -> bool {
+    matches!(state, RunState::Approved | RunState::Failed | RunState::Cancelled)
+}
+
+/// Changes the prompt and target of a run that is not running. `restart=1` also starts it over.
+pub async fn update(mut run: AgentRun, Valid(edit): Valid<EditRun>) -> laravel::Result<Redirect> {
+    let form = NewRun {
+        prompt: edit.prompt,
+        repo: edit.repo,
+        app: edit.app,
+        kind: edit.kind,
+    };
+    if !editable(run.state) {
+        return Err(laravel::abort(422));
+    }
+    let old_repo = run.triage.as_ref().and_then(|t| t["repo"].as_str()).map(str::to_string);
+    let plan = run
+        .triage
+        .as_ref()
+        .and_then(|t| t["plan"].as_str())
+        .unwrap_or("")
+        .to_string();
+    let triage = form_triage(&form, &plan);
+    let new_repo = triage.as_ref().and_then(|t| t["repo"].as_str()).map(str::to_string);
+    if run.worktree_path.is_some() && old_repo != new_repo {
+        invalid!(repo => "The run already has a worktree in another repository. Delete the run and create a new one.");
+    }
+    update!(run {
+        prompt: form.prompt,
+        triage
+    })
+    .await?;
+    if edit.restart.unwrap_or(false) {
+        restart(&mut run).await?;
+    }
+    Ok(Redirect::back())
+}
+
+/// Runs in these states can be deleted: nothing is working on them.
+fn deletable(state: RunState) -> bool {
+    editable(state) || state == RunState::Completed
+}
+
+/// Removes the run, its worktree and its environment. Tickets only it used go back to the inbox.
+pub async fn destroy(mut run: AgentRun, agents: Section<Agents>) -> laravel::Result<Redirect> {
+    if !deletable(run.state) {
+        return Err(laravel::abort(422));
+    }
+    workspace::release_worktree(&agents, &mut run).await;
+    workspace::teardown(&run).await;
+    let tickets = run.tickets().await?;
+    run.delete().await?;
+    for mut ticket in tickets {
+        let still_used = AgentRun::query()
+            .filter(AgentRun::ticket_id.eq(ticket.id))
+            .count()
+            .await?
+            > 0;
+        if ticket.inbox_state == InboxState::Approved && !still_used {
+            update!(ticket {
+                inbox_state: InboxState::Pending
+            })
+            .await?;
+        }
+    }
+    Ok(Redirect::to("/"))
 }
 
 async fn set_desired(mut run: AgentRun, desired: DesiredState) -> laravel::Result<Redirect> {
@@ -110,7 +196,12 @@ pub async fn cancel(run: AgentRun) -> laravel::Result<Redirect> {
 
 /// Starts a failed run over. The worktree and triage are reused.
 pub async fn retry(mut run: AgentRun) -> laravel::Result<Redirect> {
-    if run.state == RunState::Failed {
+    restart(&mut run).await?;
+    Ok(Redirect::back())
+}
+
+async fn restart(run: &mut AgentRun) -> laravel::Result<()> {
+    if matches!(run.state, RunState::Failed | RunState::Cancelled) {
         update!(run {
             state: RunState::Approved,
             desired_state: DesiredState::Run,
@@ -119,7 +210,7 @@ pub async fn retry(mut run: AgentRun) -> laravel::Result<Redirect> {
         })
         .await?;
     }
-    Ok(Redirect::back())
+    Ok(())
 }
 
 /// Pushes the run's branch by hand (the "Push & open MR" button). See [`publish::push_branch`].
