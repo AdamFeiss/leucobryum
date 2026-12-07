@@ -12,6 +12,9 @@
 # Start page of the desktop app
 /dist-launcher
 
+# Release archives
+/dist
+
 # Vite SSR bundle
 /bootstrap/ssr
 
