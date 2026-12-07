@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import InstanceSwitcher from '@/components/InstanceSwitcher.vue';
-import RuntimeErrors from '@/components/RuntimeErrors.vue';
 import {
     Sidebar,
     SidebarContent,
@@ -16,6 +15,7 @@ import {
     SidebarRail,
     SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { Toaster } from '@/components/ui/sonner';
 import { manageInstances, openInstance, shell } from '@/lib/shell';
 import { getTheme, nextTheme, setTheme, type Theme } from '@/theme';
 import { Link, usePage } from '@inertiajs/vue3';
@@ -109,6 +109,10 @@ const active = (href: string) => (href === '/' ? path.value === '/' : path.value
             </header>
             <slot />
         </SidebarInset>
-        <RuntimeErrors />
+        <Toaster
+            richColors
+            closeButton
+            position="bottom-right"
+        />
     </SidebarProvider>
 </template>

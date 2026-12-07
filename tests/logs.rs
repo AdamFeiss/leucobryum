@@ -158,17 +158,4 @@ async fn the_log_page_filters_by_level_source_and_text(app: Application) {
         .await
         .assert_inertia()
         .equals("filters.level", "info");
-
-    // The toast poll: a first call only sets the cursor, later calls return errors newer than it.
-    let first = app.get("/api/log-errors").await.json();
-    assert_eq!(first["errors"].as_array().unwrap().len(), 0);
-    let cursor = first["cursor"].as_u64().unwrap();
-    assert!(cursor > 0);
-    let none = app.get(format!("/api/log-errors?since={cursor}")).await.json();
-    assert_eq!(none["errors"].as_array().unwrap().len(), 0);
-    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    append(&path, "[web] ERROR cannot start");
-    let next = app.get(format!("/api/log-errors?since={cursor}")).await.json();
-    assert_eq!(next["errors"].as_array().unwrap().len(), 1);
-    assert_eq!(next["errors"][0]["text"], "ERROR cannot start");
 }

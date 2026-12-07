@@ -2,7 +2,6 @@ pub mod connectors;
 pub mod dashboard;
 pub mod inbox;
 pub mod inbox_selection;
-pub mod log_errors;
 pub mod logs;
 pub mod mcp;
 pub mod monitor;
