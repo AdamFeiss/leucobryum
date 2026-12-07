@@ -3,7 +3,7 @@ export type Instance = { name: string } & (
     { kind: 'local'; root: string; port: number } | { kind: 'remote'; address: string }
 );
 
-export type Overview = { instances: Instance[]; last: string | null; home: string | null };
+export type Overview = { instances: Instance[]; last: string | null; home: string | null; auto_open?: boolean };
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -27,3 +27,4 @@ export const addLocal = (name: string, root: string) => call('add_local', { name
 export const addRemote = (name: string, address: string) => call('add_remote', { name, address }) as Promise<void>;
 export const removeInstance = (name: string) => call('remove_instance', { name }) as Promise<void>;
 export const openInstance = (name: string) => call('open_instance', { name }) as Promise<void>;
+export const checkRemote = (name: string) => call('check_remote', { name }) as Promise<boolean>;

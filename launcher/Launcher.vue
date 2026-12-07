@@ -3,11 +3,22 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { LoaderCircle } from '@lucide/vue';
-import { onMounted, ref } from 'vue';
-import { addLocal, addRemote, inTauri, listInstances, openInstance, removeInstance, type Instance } from './tauri';
+import { LoaderCircle, RefreshCw } from '@lucide/vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import {
+    addLocal,
+    addRemote,
+    checkRemote,
+    inTauri,
+    listInstances,
+    openInstance,
+    removeInstance,
+    type Instance,
+} from './tauri';
 
 const instances = ref<Instance[]>([]);
+// Remote instances only: undefined while the first check runs.
+const online = ref<Record<string, boolean>>({});
 const last = ref<string | null>(null);
 const kind = ref<'local' | 'remote'>('local');
 const name = ref('');
@@ -26,6 +37,69 @@ async function refresh() {
     }
     return overview;
 }
+
+const CHECK_WINDOW_MS = 5000;
+const RETRY_DELAY_MS = 500;
+let generation = 0;
+let polling = false;
+
+/** Retries for `windowMs`, so a runner that is just starting counts as online. A newer check cancels it. */
+async function probe(name: string, windowMs: number, gen: number): Promise<boolean> {
+    const deadline = Date.now() + windowMs;
+    for (;;) {
+        if (await checkRemote(name).catch(() => false)) {
+            return true;
+        }
+        if (gen !== generation || Date.now() >= deadline) {
+            return false;
+        }
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+}
+
+async function checkRemotes(windowMs: number, settledOnly = false) {
+    const gen = generation;
+    await Promise.all(
+        instances.value
+            .filter((i) => i.kind === 'remote' && (!settledOnly || online.value[i.name] !== undefined))
+            .map(async (i) => {
+                const result = await probe(i.name, windowMs, gen);
+                if (gen === generation) {
+                    online.value[i.name] = result;
+                }
+            }),
+    );
+}
+
+async function poll() {
+    if (polling) {
+        return;
+    }
+    polling = true;
+    // An instance still in its first check window keeps its spinner.
+    await checkRemotes(0, true);
+    polling = false;
+}
+
+// F5 reloads the instance status, not the page: a real reload would reopen the last instance.
+async function reload() {
+    generation++;
+    online.value = {};
+    await refresh();
+    await checkRemotes(CHECK_WINDOW_MS);
+}
+const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'F5') {
+        e.preventDefault();
+        void reload();
+    }
+};
+
+let timer: number | undefined;
+onBeforeUnmount(() => {
+    window.clearInterval(timer);
+    window.removeEventListener('keydown', onKey);
+});
 
 async function open(instance: string) {
     error.value = '';
@@ -58,7 +132,10 @@ async function remove(instance: string) {
     await refresh();
 }
 
-const describe = (i: Instance) => (i.kind === 'local' ? `local · ${i.root} · port ${i.port}` : `remote · ${i.address}`);
+const describe = (i: Instance) => (i.kind === 'local' ? `local · ${i.root} · port ${i.port}` : i.address);
+const offline = (i: Instance) => i.kind === 'remote' && online.value[i.name] === false;
+const checkingNow = (i: Instance) => i.kind === 'remote' && online.value[i.name] === undefined;
+const unconfirmed = (i: Instance) => i.kind === 'remote' && online.value[i.name] !== true;
 
 onMounted(async () => {
     if (!inTauri()) {
@@ -66,17 +143,20 @@ onMounted(async () => {
         ready.value = true;
         return;
     }
-    const { instances: all, last: lastOpened } = await refresh();
+    const { instances: all, last: lastOpened, auto_open: autoOpen = true } = await refresh();
     const params = new URLSearchParams(location.search);
     const requested = params.get('open');
     if (requested && all.some((i) => i.name === requested)) {
         return open(requested);
     }
     const choose = params.has('choose');
-    if (!choose && lastOpened && all.some((i) => i.name === lastOpened)) {
+    if (autoOpen && !choose && lastOpened && all.some((i) => i.name === lastOpened)) {
         return open(lastOpened);
     }
     ready.value = true;
+    window.addEventListener('keydown', onKey);
+    void checkRemotes(CHECK_WINDOW_MS);
+    timer = window.setInterval(poll, 5000);
 });
 </script>
 
@@ -93,7 +173,18 @@ onMounted(async () => {
             <h1 class="text-xl font-semibold">Leucobryum</h1>
 
             <Card v-if="instances.length">
-                <CardHeader><CardTitle>Instances</CardTitle></CardHeader>
+                <CardHeader class="flex flex-row items-center justify-between">
+                    <CardTitle>Instances</CardTitle>
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Check the instances again (F5)"
+                        aria-label="Refresh"
+                        @click="reload"
+                    >
+                        <RefreshCw class="size-4" />
+                    </Button>
+                </CardHeader>
                 <CardContent class="space-y-2">
                     <div
                         v-for="i in instances"
@@ -110,13 +201,30 @@ onMounted(async () => {
                                     last opened
                                 </span>
                             </div>
-                            <div class="text-muted-foreground truncate text-xs">{{ describe(i) }}</div>
+                            <div class="text-muted-foreground truncate text-xs">
+                                <span
+                                    v-if="offline(i)"
+                                    class="text-destructive font-medium"
+                                >
+                                    remote offline
+                                </span>
+                                <template v-else-if="i.kind === 'remote'">
+                                    {{ online[i.name] ? 'remote' : 'remote · checking…' }}
+                                </template>
+                                <template v-if="i.kind === 'local'">{{ describe(i) }}</template>
+                                <template v-else>· {{ describe(i) }}</template>
+                            </div>
                         </div>
                         <Button
                             size="sm"
+                            :disabled="unconfirmed(i)"
                             @click="open(i.name)"
                         >
-                            Open
+                            <LoaderCircle
+                                v-if="checkingNow(i)"
+                                class="size-4 animate-spin"
+                            />
+                            <template v-else>Open</template>
                         </Button>
                         <Button
                             size="sm"

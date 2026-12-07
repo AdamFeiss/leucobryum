@@ -67,6 +67,10 @@ export async function call(command: string, args: Record<string, unknown> = {}):
             save(saved);
             throw new Error(`Mock mode: the desktop app would open "${name}" now.`);
         }
+        case 'check_remote':
+            // Mock: addresses containing `down` do not answer.
+            await sleep(400);
+            return !JSON.stringify(saved.instances.find((i) => i.name === name)).includes('down');
         default:
             throw new Error(`Unknown command ${command}`);
     }
