@@ -10,14 +10,16 @@ const variant = computed(() => {
     if (props.stalled || props.state === 'failed') {
         return 'destructive';
     }
-    if (['running', 'waiting_input'].includes(props.state)) {
+    if (['waiting_input', 'completed'].includes(props.state)) {
         return 'default';
     }
-    if (props.state === 'completed') {
+    if (props.state === 'running') {
         return 'secondary';
     }
     return 'outline';
 });
+// Waiting for input needs the user, so it pulses. Not for people who asked their system for less motion.
+const pulse = computed(() => props.state === 'waiting_input' && !props.stalled);
 const label = computed(() => (props.stalled ? `${props.state} (stalled)` : props.state).replace('_', ' '));
 
 // What happened to the branch after the run: pushed, and the state of its merge request.
@@ -37,7 +39,12 @@ const mrState = computed(() => {
 
 <template>
     <span class="inline-flex flex-wrap items-center gap-1">
-        <Badge :variant="variant">{{ label }}</Badge>
+        <Badge
+            :variant="variant"
+            :class="pulse && 'motion-safe:animate-pulse'"
+        >
+            {{ label }}
+        </Badge>
         <Badge
             v-if="pushed"
             variant="outline"
